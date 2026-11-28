@@ -3,7 +3,11 @@
    Handles canvas rendering, pan/zoom, grid, and element interaction.
    ================================================================ */
 
-class CanvasEngine {
+import { renderFurnitureOnCanvas, computePolygonArea, computePolygonCentroid } from '../catalog/index.js';
+import { computeBOMInventory, formatBOMCSV, downloadBOMCSVFile, openBOMPrintSheet } from './bom.js';
+import { buildChairBlockElements } from './chair-generator.js';
+
+export class CanvasEngine {
     constructor(canvasId, containerId) {
         this.canvas = document.getElementById(canvasId);
         this.container = document.getElementById(containerId);
@@ -34,7 +38,21 @@ class CanvasEngine {
         // Elements (placed furniture)
         this.elements = [];
         this.selectedElement = null;
+        this.selectedElements = [];
         this.hoveredElement = null;
+
+        // Background floorplan image & 2-point calibration
+        this.backgroundImage = null;
+        this.isCalibrating = false;
+        this.calibrationPoints = [];
+        this.calibrationCursor = null;
+        this.onCalibrationReady = null;
+
+        // Cable routing tool
+        this.isDrawingCable = false;
+        this.cablePoints = [];
+        this.cableCursorScene = null;
+        this.cableKind = '16A';
 
         // Interaction state
         this.currentTool = 'select';
@@ -220,12 +238,115 @@ class CanvasEngine {
         return dup;
     }
 
-    selectElement(element) {
-        this.selectedElement = element;
+    selectElement(element, additive = false) {
+        if (additive && element) {
+            const idx = this.selectedElements.indexOf(element);
+            if (idx >= 0) {
+                this.selectedElements.splice(idx, 1);
+                this.selectedElement = this.selectedElements[this.selectedElements.length - 1] || null;
+            } else {
+                this.selectedElements.push(element);
+                this.selectedElement = element;
+            }
+        } else {
+            this.selectedElement = element || null;
+            this.selectedElements = element ? [element] : [];
+        }
         if (this.onSelectionChange) {
-            this.onSelectionChange(element);
+            this.onSelectionChange(this.selectedElement);
         }
         this.render();
+    }
+
+    groupSelection() {
+        const targets = this.selectedElements.length >= 2
+            ? this.selectedElements
+            : (this.selectedElement ? [this.selectedElement] : []);
+        if (targets.length < 2) return null;
+        this.saveUndoState();
+        const groupId = `grp-${this._nextId++}`;
+        for (const el of targets) {
+            el.groupId = groupId;
+        }
+        this.render();
+        this.notifyElementsChange();
+        return groupId;
+    }
+
+    ungroupSelection() {
+        if (!this.selectedElement) return false;
+        const gid = this.selectedElement.groupId;
+        if (!gid && this.selectedElements.every(e => !e.groupId)) return false;
+        this.saveUndoState();
+        for (const el of this.elements) {
+            if ((gid && el.groupId === gid) || this.selectedElements.includes(el)) {
+                delete el.groupId;
+            }
+        }
+        this.render();
+        this.notifyElementsChange();
+        return true;
+    }
+
+    setBackgroundImage(dataUrl, naturalW = 1600, naturalH = 1000) {
+        const ratio = naturalH > 0 ? naturalH / Math.max(1, naturalW) : 0.66;
+        const w = this.sceneWidth;
+        const h = w * ratio;
+        const bg = {
+            img: null,
+            dataUrl,
+            x: 0,
+            y: 0,
+            width: w,
+            height: h,
+            opacity: 0.45
+        };
+        if (typeof Image !== 'undefined') {
+            const img = new Image();
+            img.onload = () => {
+                if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                    bg.height = bg.width * (img.naturalHeight / img.naturalWidth);
+                }
+                this.render();
+            };
+            img.src = dataUrl;
+            bg.img = img;
+        }
+        this.backgroundImage = bg;
+        this.render();
+        return bg;
+    }
+
+    clearBackgroundImage() {
+        this.backgroundImage = null;
+        this.render();
+    }
+
+    calibrateBackground(p1, p2, realMeters) {
+        if (!this.backgroundImage || !p1 || !p2 || !(realMeters > 0)) return false;
+        const measured = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (measured <= 0.01) return false;
+        const factor = realMeters / measured;
+        this.backgroundImage.width *= factor;
+        this.backgroundImage.height *= factor;
+        this.backgroundImage.x *= factor;
+        this.backgroundImage.y *= factor;
+        this.isCalibrating = false;
+        this.calibrationPoints = [];
+        this.calibrationCursor = null;
+        this.setTool('select');
+        this.render();
+        return true;
+    }
+
+    _computeMaxUid(elements) {
+        let max = 0;
+        for (const el of elements) {
+            if (el && typeof el.uid === 'number' && el.uid > max) {
+                max = el.uid;
+            }
+        }
+        return max;
     }
 
     bringToFront(element) {
@@ -474,7 +595,8 @@ class CanvasEngine {
                             x: this.selectedElement.x,
                             y: this.selectedElement.y,
                             width: this.selectedElement.width,
-                            height: this.selectedElement.height
+                            height: this.selectedElement.height,
+                            rotation: this.selectedElement.rotation || 0
                         };
                         this.saveUndoState();
                         return;
@@ -485,15 +607,15 @@ class CanvasEngine {
                 const hit = this.hitTest(scene.x, scene.y);
                 if (hit) {
                     if (hit.locked) {
-                        this.selectElement(hit);
+                        this.selectElement(hit, e.shiftKey);
                         return;
                     }
-                    this.selectElement(hit);
-                    this.isDragging = true;
+                    this.selectElement(hit, e.shiftKey);
+                    this.isDragging = !e.shiftKey;
                     this.dragOffsetX = scene.x - hit.x;
                     this.dragOffsetY = scene.y - hit.y;
-                    this.saveUndoState();
-                } else {
+                    if (this.isDragging) this.saveUndoState();
+                } else if (!e.shiftKey) {
                     this.selectElement(null);
                 }
                 break;
@@ -550,6 +672,47 @@ class CanvasEngine {
             case 'text':
                 this.addTextElement(scene.x, scene.y);
                 break;
+
+            case 'cable': {
+                const snapped = this.snapPoint(scene.x, scene.y);
+                if (!this.isDrawingCable) {
+                    this.isDrawingCable = true;
+                    this.cablePoints = [snapped];
+                    this.cableCursorScene = snapped;
+                } else {
+                    const last = this.cablePoints[this.cablePoints.length - 1];
+                    if (Math.hypot(snapped.x - last.x, snapped.y - last.y) >= 0.05) {
+                        this.cablePoints.push(snapped);
+                    }
+                    this.cableCursorScene = snapped;
+                }
+                this.render();
+                break;
+            }
+
+            case 'calibrate': {
+                this.isCalibrating = true;
+                this.calibrationPoints.push({ x: scene.x, y: scene.y });
+                this.calibrationCursor = { x: scene.x, y: scene.y };
+                if (this.calibrationPoints.length === 2) {
+                    const [p1, p2] = this.calibrationPoints;
+                    const measured = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                    if (typeof this.onCalibrationReady === 'function') {
+                        this.onCalibrationReady(p1, p2, measured);
+                    } else {
+                        const raw = prompt(`Distance mesurée sur le fond: ${measured.toFixed(2)} m. Quelle est la distance réelle en mètres ?`, measured.toFixed(2));
+                        const val = parseFloat(raw);
+                        if (val > 0) this.calibrateBackground(p1, p2, val);
+                        else {
+                            this.calibrationPoints = [];
+                            this.isCalibrating = false;
+                            this.setTool('select');
+                        }
+                    }
+                }
+                this.render();
+                break;
+            }
         }
     }
 
@@ -609,8 +772,28 @@ class CanvasEngine {
                 newX = snapped.x;
                 newY = snapped.y;
             }
-            this.selectedElement.x = newX;
-            this.selectedElement.y = newY;
+            const dx = newX - this.selectedElement.x;
+            const dy = newY - this.selectedElement.y;
+            const gid = this.selectedElement.groupId;
+
+            if (gid) {
+                for (const member of this.elements) {
+                    if (member.groupId === gid && !member.locked) {
+                        member.x += dx;
+                        member.y += dy;
+                    }
+                }
+            } else if (this.selectedElements.length > 1) {
+                for (const member of this.selectedElements) {
+                    if (!member.locked) {
+                        member.x += dx;
+                        member.y += dy;
+                    }
+                }
+            } else {
+                this.selectedElement.x = newX;
+                this.selectedElement.y = newY;
+            }
             this.render();
             this.notifySelectionUpdate();
             return;
@@ -637,6 +820,18 @@ class CanvasEngine {
 
         if (this.isDrawingPolygonZone) {
             this.polygonCursorScene = this.snapPoint(scene.x, scene.y);
+            this.render();
+            return;
+        }
+
+        if (this.isDrawingCable) {
+            this.cableCursorScene = this.snapPoint(scene.x, scene.y);
+            this.render();
+            return;
+        }
+
+        if (this.currentTool === 'calibrate' && this.calibrationPoints.length === 1) {
+            this.calibrationCursor = { x: scene.x, y: scene.y };
             this.render();
             return;
         }
@@ -772,6 +967,12 @@ class CanvasEngine {
             }
             return;
         }
+        if (this.currentTool === 'cable' && this.isDrawingCable) {
+            if (this.cablePoints.length >= 2) {
+                this.finishCable();
+            }
+            return;
+        }
         // Double click on element to edit name
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
@@ -819,63 +1020,69 @@ class CanvasEngine {
         const snapped = this.snapPoint(scene.x, scene.y);
         const orig = this._resizeOriginal;
         const handle = this.resizeHandle;
+        const rad = (orig.rotation || el.rotation || 0) * Math.PI / 180;
 
-        let newX = orig.x, newY = orig.y, newW = orig.width, newH = orig.height;
+        const origCx = orig.x + orig.width / 2;
+        const origCy = orig.y + orig.height / 2;
+        const dx = snapped.x - origCx;
+        const dy = snapped.y - origCy;
+        const localX = dx * Math.cos(-rad) - dy * Math.sin(-rad);
+        const localY = dx * Math.sin(-rad) + dy * Math.cos(-rad);
 
-        // Handle-based resize
+        let left = -orig.width / 2;
+        let right = orig.width / 2;
+        let top = -orig.height / 2;
+        let bottom = orig.height / 2;
+
         switch (handle) {
             case 0: // top-left
-                newW = orig.x + orig.width - snapped.x;
-                newH = orig.y + orig.height - snapped.y;
-                newX = snapped.x;
-                newY = snapped.y;
-                break;
+                left = localX; top = localY; break;
             case 1: // top-right
-                newW = snapped.x - orig.x;
-                newH = orig.y + orig.height - snapped.y;
-                newY = snapped.y;
-                break;
+                right = localX; top = localY; break;
             case 2: // bottom-right
-                newW = snapped.x - orig.x;
-                newH = snapped.y - orig.y;
-                break;
+                right = localX; bottom = localY; break;
             case 3: // bottom-left
-                newW = orig.x + orig.width - snapped.x;
-                newH = snapped.y - orig.y;
-                newX = snapped.x;
-                break;
+                left = localX; bottom = localY; break;
             case 4: // top-center
-                newH = orig.y + orig.height - snapped.y;
-                newY = snapped.y;
-                break;
+                top = localY; break;
             case 5: // right-center
-                newW = snapped.x - orig.x;
-                break;
+                right = localX; break;
             case 6: // bottom-center
-                newH = snapped.y - orig.y;
-                break;
+                bottom = localY; break;
             case 7: // left-center
-                newW = orig.x + orig.width - snapped.x;
-                newX = snapped.x;
-                break;
+                left = localX; break;
         }
 
-        // Minimum size
-        if (newW < 0.1) { newW = 0.1; if (handle === 0 || handle === 3 || handle === 7) newX = orig.x + orig.width - 0.1; }
-        if (newH < 0.1) { newH = 0.1; if (handle === 0 || handle === 1 || handle === 4) newY = orig.y + orig.height - 0.1; }
+        if (right - left < 0.1) {
+            if (handle === 0 || handle === 3 || handle === 7) left = right - 0.1;
+            else right = left + 0.1;
+        }
+        if (bottom - top < 0.1) {
+            if (handle === 0 || handle === 1 || handle === 4) top = bottom - 0.1;
+            else bottom = top + 0.1;
+        }
 
-        // Proportional resize
-        if (proportional) {
+        let newW = right - left;
+        let newH = bottom - top;
+
+        if (proportional && orig.height > 0) {
             const ratio = orig.width / orig.height;
             if (handle <= 3) {
                 newH = newW / ratio;
+                if (handle === 0 || handle === 1) top = bottom - newH;
+                else bottom = top + newH;
             }
         }
 
-        el.x = newX;
-        el.y = newY;
+        const localShiftX = (left + right) / 2;
+        const localShiftY = (top + bottom) / 2;
+        const worldCx = origCx + localShiftX * Math.cos(rad) - localShiftY * Math.sin(rad);
+        const worldCy = origCy + localShiftX * Math.sin(rad) + localShiftY * Math.cos(rad);
+
         el.width = newW;
         el.height = newH;
+        el.x = worldCx - newW / 2;
+        el.y = worldCy - newH / 2;
 
         this.render();
         this.notifySelectionUpdate();
@@ -1278,6 +1485,57 @@ class CanvasEngine {
         this.notifySelectionUpdate();
     }
 
+    finishCable() {
+        if (!this.isDrawingCable || this.cablePoints.length < 2) {
+            this.isDrawingCable = false;
+            this.cablePoints = [];
+            this.cableCursorScene = null;
+            this.render();
+            return null;
+        }
+
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const p of this.cablePoints) {
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+        }
+        const w = Math.max(0.2, maxX - minX);
+        const h = Math.max(0.2, maxY - minY);
+        const relPoints = this.cablePoints.map(p => ({ x: p.x - minX, y: p.y - minY }));
+        const kind = this.cableKind || '16A';
+        const colorMap = { '16A': '#f59e0b', '32A': '#ef4444', 'DMX': '#ec4899', 'RJ45': '#38bdf8' };
+
+        const cableElement = {
+            id: `cable-${kind.toLowerCase()}`,
+            category: 'cables',
+            cableKind: kind,
+            name: `Câble ${kind}`,
+            width: w,
+            height: h,
+            color: colorMap[kind] || '#f59e0b',
+            shape: 'cable',
+            points: relPoints,
+            x: minX,
+            y: minY,
+            rotation: 0,
+            opacity: 1,
+            locked: false,
+            uid: this._nextId++
+        };
+
+        this.saveUndoState();
+        this.elements.push(cableElement);
+        this.selectElement(cableElement);
+        this.isDrawingCable = false;
+        this.cablePoints = [];
+        this.cableCursorScene = null;
+        this.render();
+        this.notifyElementsChange();
+        return cableElement;
+    }
+
     addTextElement(x, y) {
         const text = prompt('Texte à ajouter:');
         if (!text) return;
@@ -1305,35 +1563,10 @@ class CanvasEngine {
         this.notifyElementsChange();
     }
 
-    /**
-     * Générateur automatique de rangées de chaises (Parterre / Conférence)
-     * Normes de sécurité ERP, allée centrale de circulation et numérotation.
-     */
+
+    // ─── Chair Block Generator ─────────────────────────────────────
+
     generateChairBlock(options = {}) {
-        const rows = Math.max(1, parseInt(options.rows, 10) || 8);
-        const seatsPerRow = Math.max(1, parseInt(options.seatsPerRow, 10) || 12);
-        const gapX = options.gapX !== undefined ? parseFloat(options.gapX) : 0.08; // 8cm entre chaises
-        const rowSpacing = options.rowSpacing !== undefined ? parseFloat(options.rowSpacing) : 0.95; // 95cm entre rangées
-        const hasAisle = options.hasAisle !== false;
-        const aisleWidth = hasAisle ? (options.aisleWidth !== undefined ? parseFloat(options.aisleWidth) : 1.40) : 0; // 1.40m = 2 UP ERP
-        const numberSeats = options.numberSeats !== false;
-        const color = options.color || '#4A607A';
-        const rotation = options.rotation !== undefined ? parseInt(options.rotation, 10) : 180; // 180° = face à la scène en haut
-
-        const chairW = 0.45;
-        const chairH = 0.45;
-
-        // Calcul des blocs et dimensions
-        const half1 = hasAisle ? Math.ceil(seatsPerRow / 2) : seatsPerRow;
-        const half2 = hasAisle ? (seatsPerRow - half1) : 0;
-        
-        let totalW = seatsPerRow * chairW + (seatsPerRow - 1) * gapX;
-        if (hasAisle && seatsPerRow > 1) {
-            totalW += aisleWidth;
-        }
-        const totalH = (rows - 1) * rowSpacing + chairH;
-
-        // Position d'ancrage (centre de la vue ou coordonnées spécifiées)
         let cx = options.originX;
         let cy = options.originY;
         if (cx === undefined || cy === undefined) {
@@ -1342,72 +1575,37 @@ class CanvasEngine {
             cy = center.y;
         }
 
-        const startX = cx - totalW / 2;
-        const startY = cy - totalH / 2;
-
-        const newChairs = [];
-
-        // Helper pour lettrage de rangée (A..Z, AA..ZZ)
-        const getRowLetter = (idx) => {
-            if (idx < 26) return String.fromCharCode(65 + idx);
-            const first = String.fromCharCode(65 + Math.floor(idx / 26) - 1);
-            const second = String.fromCharCode(65 + (idx % 26));
-            return first + second;
-        };
-
-        for (let r = 0; r < rows; r++) {
-            const rowLetter = getRowLetter(r);
-            const rowY = startY + r * rowSpacing;
-
-            for (let s = 0; s < seatsPerRow; s++) {
-                let seatX = startX + s * (chairW + gapX);
-                if (hasAisle && s >= half1) {
-                    seatX += aisleWidth;
-                }
-
-                const seatNum = s + 1;
-                const chairName = numberSeats ? `${rowLetter}-${seatNum}` : 'Chaise';
-
-                const chairElement = {
-                    id: 'chair',
-                    name: chairName,
-                    category: 'chairs',
-                    shape: 'chair',
-                    width: chairW,
-                    height: chairH,
-                    x: seatX,
-                    y: rowY,
-                    rotation: rotation,
-                    color: color,
-                    opacity: 1,
-                    locked: false,
-                    uid: this._nextId++,
-                    row: rowLetter,
-                    seatIndex: seatNum
-                };
-
-                newChairs.push(chairElement);
-            }
-        }
-
-        // Enregistre 1 seul état d'Undo pour tout le parterre
+        const result = buildChairBlockElements(options, () => this._nextId++, { x: cx, y: cy });
         this.saveUndoState();
-
-        // Ajoute toutes les chaises au plan
-        this.elements.push(...newChairs);
-
-        this.selectElement(newChairs[0] || null);
+        this.elements.push(...result.elements);
+        this.selectElement(result.elements[0] || null);
         this.render();
         this.notifyElementsChange();
+        return result;
+    }
 
-        return {
-            totalChairs: newChairs.length,
-            rows,
-            seatsPerRow,
-            totalWidth: totalW,
-            totalHeight: totalH,
-            elements: newChairs
-        };
+    // ─── Nomenclature Matériel (BOM) & Fiches Prestataires ─────────
+
+    getBOMInventory() {
+        return computeBOMInventory(this.elements, this.sceneWidth, this.sceneHeight);
+    }
+
+    exportBOMCSV() {
+        const bom = this.getBOMInventory();
+        const rawName = document.getElementById('project-name')?.value || 'Projet';
+        return formatBOMCSV(bom, rawName);
+    }
+
+    downloadBOMCSV() {
+        const bom = this.getBOMInventory();
+        const rawName = document.getElementById('project-name')?.value || 'Nomenclature';
+        downloadBOMCSVFile(bom, rawName);
+    }
+
+    printBOMTechnicalSheet() {
+        const bom = this.getBOMInventory();
+        const projectName = document.getElementById('project-name')?.value || 'Mon Projet Scénographique';
+        openBOMPrintSheet(bom, projectName);
     }
 
     // ─── Undo / Redo ───────────────────────────────────────────────
@@ -1427,7 +1625,7 @@ class CanvasEngine {
         this.redoStack.push(currentState);
         const prevState = JSON.parse(this.undoStack.pop());
         this.elements = prevState;
-        this._nextId = Math.max(...this.elements.map(el => el.uid), 0) + 1;
+        this._nextId = this._computeMaxUid(this.elements) + 1;
         this.selectElement(null);
         this.render();
         this.notifyElementsChange();
@@ -1439,7 +1637,7 @@ class CanvasEngine {
         this.undoStack.push(currentState);
         const nextState = JSON.parse(this.redoStack.pop());
         this.elements = nextState;
-        this._nextId = Math.max(...this.elements.map(el => el.uid), 0) + 1;
+        this._nextId = this._computeMaxUid(this.elements) + 1;
         this.selectElement(null);
         this.render();
         this.notifyElementsChange();
@@ -1495,6 +1693,22 @@ class CanvasEngine {
         ctx.rect(sceneScreenX, sceneScreenY, sceneScreenW, sceneScreenH);
         ctx.clip();
 
+        // Background Floorplan Image (drawn before grid & furniture)
+        if (this.backgroundImage && this.backgroundImage.img && this.backgroundImage.img.complete) {
+            ctx.save();
+            ctx.translate(this.panX, this.panY);
+            ctx.scale(this.zoom, this.zoom);
+            ctx.globalAlpha = this.backgroundImage.opacity ?? 0.45;
+            ctx.drawImage(
+                this.backgroundImage.img,
+                (this.backgroundImage.x || 0) * this.ppm,
+                (this.backgroundImage.y || 0) * this.ppm,
+                this.backgroundImage.width * this.ppm,
+                this.backgroundImage.height * this.ppm
+            );
+            ctx.restore();
+        }
+
         // Grid
         if (this.showGrid) {
             this.renderGrid(ctx, sceneScreenX, sceneScreenY, sceneScreenW, sceneScreenH, gridLine, gridLineMajor);
@@ -1507,7 +1721,7 @@ class CanvasEngine {
 
         for (const element of this.elements) {
             if (element.hidden) continue;
-            const isSelected = element === this.selectedElement;
+            const isSelected = element === this.selectedElement || this.selectedElements.includes(element);
             renderFurnitureOnCanvas(ctx, element, this.ppm, isSelected, this.showDimensions);
 
             // Hover highlight
@@ -1524,24 +1738,6 @@ class CanvasEngine {
                 ctx.setLineDash([4, 4]);
                 ctx.strokeRect(-ew / 2 - 2, -eh / 2 - 2, ew + 4, eh + 4);
                 ctx.setLineDash([]);
-                ctx.restore();
-            }
-
-            // Text elements
-            if (element.shape === 'text') {
-                ctx.save();
-                const ex = element.x * this.ppm;
-                const ey = element.y * this.ppm;
-                const ew = element.width * this.ppm;
-                const eh = element.height * this.ppm;
-                ctx.translate(ex + ew / 2, ey + eh / 2);
-                ctx.rotate((element.rotation || 0) * Math.PI / 180);
-                ctx.globalAlpha = element.opacity;
-                ctx.fillStyle = element.color;
-                ctx.font = `600 ${Math.max(12, eh * 0.7)}px Inter, sans-serif`;
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(element.textContent || element.name, 0, 0);
                 ctx.restore();
             }
         }
@@ -1564,6 +1760,41 @@ class CanvasEngine {
         // Polygon zone preview
         if (this.isDrawingPolygonZone && this.polygonCursorScene) {
             this.drawPolygonZonePreview(this.polygonCursorScene);
+        }
+
+        // Cable routing preview
+        if (this.isDrawingCable && this.cablePoints.length > 0) {
+            ctx.save();
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            this.cablePoints.forEach((p, idx) => {
+                const sp = this.sceneToScreen(p.x, p.y);
+                if (idx === 0) ctx.moveTo(sp.x, sp.y);
+                else ctx.lineTo(sp.x, sp.y);
+            });
+            if (this.cableCursorScene) {
+                const cp = this.sceneToScreen(this.cableCursorScene.x, this.cableCursorScene.y);
+                ctx.lineTo(cp.x, cp.y);
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+        }
+
+        // Calibration preview
+        if (this.currentTool === 'calibrate' && this.calibrationPoints.length === 1 && this.calibrationCursor) {
+            const p1 = this.sceneToScreen(this.calibrationPoints[0].x, this.calibrationPoints[0].y);
+            const p2 = this.sceneToScreen(this.calibrationCursor.x, this.calibrationCursor.y);
+            ctx.save();
+            ctx.strokeStyle = '#51cf66';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+            ctx.restore();
         }
 
         ctx.restore(); // clip
@@ -1715,6 +1946,8 @@ class CanvasEngine {
         this.isDrawingWall = false;
         this.isDrawingZone = false;
         this.isDrawingPolygonZone = false;
+        this.isDrawingCable = false;
+        this.isCalibrating = false;
         this.isEditingVertex = false;
         this.draggingVertexIndex = -1;
         this.measureStart = null;
@@ -1723,6 +1956,10 @@ class CanvasEngine {
         this.zoneStart = null;
         this.polygonPoints = [];
         this.polygonCursorScene = null;
+        this.cablePoints = [];
+        this.cableCursorScene = null;
+        this.calibrationPoints = [];
+        this.calibrationCursor = null;
 
         document.getElementById('measure-tooltip').style.display = 'none';
 
@@ -1865,12 +2102,19 @@ class CanvasEngine {
         ctx.textAlign = 'left';
         ctx.fillText(document.getElementById('project-name').value, padding, padding - 12);
 
-        // Open in new window for printing
+        // Open in new window for printing (safely escaped title)
         const imgData = tempCanvas.toDataURL('image/png');
         const printWin = window.open('', '_blank');
+        if (!printWin) {
+            alert('Veuillez autoriser les fenêtres pop-up pour exporter le PDF.');
+            return;
+        }
+        const safeTitle = String(document.getElementById('project-name').value || 'Projet')
+            .replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
         printWin.document.write(`
-            <html>
-            <head><title>${document.getElementById('project-name').value} - ScenoPlan</title>
+            <!DOCTYPE html>
+            <html lang="fr">
+            <head><meta charset="UTF-8"><title>${safeTitle} - ScenoPlan</title>
             <style>
                 @page { size: landscape; margin: 1cm; }
                 body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
@@ -1880,320 +2124,9 @@ class CanvasEngine {
             <body><img src="${imgData}" onload="window.print()"></body>
             </html>
         `);
-    }
-
-    // ─── Nomenclature Matériel (BOM) & Fiches Prestataires ─────────
-
-    getBOMInventory() {
-        const inventory = {};
-        let totalItems = 0;
-        let totalSeats = 0;
-        let totalLinear = 0;
-        let totalOccupiedArea = 0;
-
-        for (const el of this.elements) {
-            if (el.hidden) continue;
-            totalItems++;
-
-            // Calcul places assises
-            if (el.shape === 'chair' || el.category === 'chairs' || (el.id && el.id.startsWith('chair'))) {
-                totalSeats++;
-            } else if (el.seats && typeof el.seats === 'number') {
-                totalSeats += el.seats;
-            }
-
-            // Calcul linéaire pour murs, barrières Vauban, Heras
-            const isLinear = el.isWall || el.shape === 'barrier' || el.shape === 'fence' || (el.id && (el.id.includes('barrier') || el.id.includes('vauban') || el.id.includes('heras') || el.id.includes('wall')));
-            const length = Math.max(el.width || 0, el.height || 0);
-            if (isLinear) {
-                totalLinear += length;
-            }
-
-            // Surface occupée
-            const area = (el.width || 0) * (el.height || 0);
-            totalOccupiedArea += area;
-
-            // Clé de groupement par type & dimension
-            const wVal = (el.width || 0).toFixed(2);
-            const hVal = (el.height || 0).toFixed(2);
-            const key = `${el.id || el.shape}_${wVal}x${hVal}`;
-
-            if (!inventory[key]) {
-                // Détermination de la catégorie technique
-                let techCat = el.category || 'Mobilier';
-                if (el.isWall || el.shape === 'barrier' || el.shape === 'fence') {
-                    techCat = 'Cloisons & Sécurité';
-                } else if (techCat === 'chairs') {
-                    techCat = 'Assises';
-                } else if (techCat === 'tables') {
-                    techCat = 'Tables';
-                } else if (techCat === 'scene') {
-                    techCat = 'Scène & Structures';
-                } else if (techCat === 'tech') {
-                    techCat = 'Audiovisuel & Énergie';
-                } else if (techCat === 'deco') {
-                    techCat = 'Décoration';
-                } else if (techCat === 'people') {
-                    techCat = 'Personnel & Public';
-                }
-
-                inventory[key] = {
-                    id: el.id || el.shape,
-                    name: el.description || el.name || el.id || 'Élément',
-                    category: techCat,
-                    width: el.width || 0,
-                    height: el.height || 0,
-                    color: el.color || '#4A607A',
-                    shape: el.shape,
-                    isLinear: isLinear,
-                    count: 0,
-                    totalLength: 0,
-                    totalArea: 0,
-                    sampleNames: []
-                };
-            }
-
-            inventory[key].count++;
-            if (isLinear) inventory[key].totalLength += length;
-            inventory[key].totalArea += area;
-            if (el.name && inventory[key].sampleNames.length < 3 && !inventory[key].sampleNames.includes(el.name)) {
-                inventory[key].sampleNames.push(el.name);
-            }
-        }
-
-        const sortedItems = Object.values(inventory).sort((a, b) => {
-            if (a.category !== b.category) return a.category.localeCompare(b.category);
-            return b.count - a.count;
-        });
-
-        return {
-            items: sortedItems,
-            totalItems,
-            totalSeats,
-            totalLinear,
-            totalOccupiedArea,
-            sceneWidth: this.sceneWidth,
-            sceneHeight: this.sceneHeight,
-            sceneArea: this.sceneWidth * this.sceneHeight,
-            freeArea: Math.max(0, (this.sceneWidth * this.sceneHeight) - totalOccupiedArea)
-        };
-    }
-
-    exportBOMCSV() {
-        const bom = this.getBOMInventory();
-        const rawName = document.getElementById('project-name')?.value || 'Projet';
-        const projectName = rawName.replace(/;/g, ' ').trim();
-        const dateStr = new Date().toLocaleDateString('fr-FR');
-
-        let csv = '\uFEFF'; // UTF-8 BOM pour ouverture directe Excel
-        csv += `ScenoPlan - Nomenclature Matériel & Fiche Technique\n`;
-        csv += `Projet;${projectName};Date;${dateStr}\n`;
-        csv += `Surface Salle;${bom.sceneArea.toFixed(1)} m²;Emprise Mobilier;${bom.totalOccupiedArea.toFixed(1)} m²;Surface Libre;${bom.freeArea.toFixed(1)} m²\n`;
-        csv += `Total Éléments Posés;${bom.totalItems};Places Assises Totales;${bom.totalSeats};Linéaire Barrières & Cloisons;${bom.totalLinear.toFixed(2)} m\n\n`;
-
-        csv += `Catégorie;Désignation;Identifiant;Dimensions Unitaires (L x P m);Quantité;Linéaire / Surface Totale;Exemples d'étiquettes\n`;
-
-        for (const item of bom.items) {
-            const dimStr = `${item.width.toFixed(2)} × ${item.height.toFixed(2)}`;
-            const metricStr = item.isLinear ? `${item.totalLength.toFixed(2)} m lin.` : `${item.totalArea.toFixed(2)} m²`;
-            const samplesStr = item.sampleNames.join(', ');
-            csv += `"${item.category}";"${item.name}";"${item.id}";"${dimStr}";${item.count};"${metricStr}";"${samplesStr}"\n`;
-        }
-
-        return csv;
-    }
-
-    downloadBOMCSV() {
-        const csv = this.exportBOMCSV();
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        const rawName = document.getElementById('project-name')?.value || 'Nomenclature';
-        const cleanName = rawName.trim().replace(/[/\\?%*:|"<>]/g, '_').replace(/\s+/g, '_') || 'Projet';
-        a.href = url;
-        a.download = `Nomenclature_${cleanName}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-
-    printBOMTechnicalSheet() {
-        const bom = this.getBOMInventory();
-        const projectName = document.getElementById('project-name')?.value || 'Mon Projet Scénographique';
-        const dateStr = new Date().toLocaleDateString('fr-FR', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-        });
-
-        let rowsHtml = '';
-        bom.items.forEach(item => {
-            const dimStr = `${item.width.toFixed(2)} × ${item.height.toFixed(2)} m`;
-            const metricStr = item.isLinear ? `${item.totalLength.toFixed(2)} m lin.` : `${item.totalArea.toFixed(2)} m²`;
-            rowsHtml += `
-                <tr>
-                    <td style="display:flex;align-items:center;gap:8px;">
-                        <span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${item.color};border:1px solid rgba(0,0,0,0.2);"></span>
-                        <strong>${item.name}</strong>
-                    </td>
-                    <td><span style="background:#f0f2f5;padding:2px 6px;border-radius:3px;font-size:10px;">${item.category}</span></td>
-                    <td style="font-family:monospace;font-size:11px;">${dimStr}</td>
-                    <td style="text-align:center;font-weight:bold;font-size:13px;color:#1a365d;">${item.count}</td>
-                    <td style="text-align:right;font-family:monospace;">${metricStr}</td>
-                </tr>
-            `;
-        });
-
-        const printWin = window.open('', '_blank');
-        if (!printWin) {
-            alert("Veuillez autoriser les fenêtres pop-up pour imprimer la fiche technique.");
-            return;
-        }
-
-        printWin.document.write(`
-            <!DOCTYPE html>
-            <html lang="fr">
-            <head>
-                <meta charset="UTF-8">
-                <title>Fiche Technique & Nomenclature - ${projectName}</title>
-                <style>
-                    @page { size: A4 landscape; margin: 12mm; }
-                    body {
-                        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-                        color: #1a202c;
-                        margin: 0;
-                        padding: 15px;
-                        font-size: 11px;
-                        background: #fff;
-                    }
-                    .header {
-                        display: flex;
-                        justify-content: space-between;
-                        align-items: flex-start;
-                        border-bottom: 2px solid #2d3748;
-                        padding-bottom: 10px;
-                        margin-bottom: 12px;
-                    }
-                    .title { font-size: 18px; font-weight: 700; margin: 0 0 4px 0; color: #1a365d; }
-                    .subtitle { font-size: 11px; color: #718096; margin: 0; }
-                    .meta { text-align: right; font-size: 10.5px; color: #4a5568; line-height: 1.4; }
-                    .kpis {
-                        display: grid;
-                        grid-template-columns: repeat(5, 1fr);
-                        gap: 10px;
-                        margin-bottom: 15px;
-                    }
-                    .kpi {
-                        border: 1px solid #e2e8f0;
-                        background: #f7fafc;
-                        border-radius: 6px;
-                        padding: 8px;
-                        text-align: center;
-                    }
-                    .kpi-val { font-size: 16px; font-weight: 700; color: #2b6cb0; }
-                    .kpi-lbl { font-size: 9.5px; text-transform: uppercase; color: #718096; margin-top: 2px; font-weight: 600; }
-                    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-                    th {
-                        background: #edf2f7;
-                        text-align: left;
-                        padding: 7px 8px;
-                        font-size: 10px;
-                        text-transform: uppercase;
-                        letter-spacing: 0.5px;
-                        border-bottom: 2px solid #cbd5e0;
-                        color: #4a5568;
-                    }
-                    td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
-                    tr:nth-child(even) td { background: #fcfdfd; }
-                    .signatures {
-                        display: flex;
-                        justify-content: space-between;
-                        margin-top: 25px;
-                        page-break-inside: avoid;
-                    }
-                    .sig-box {
-                        width: 44%;
-                        border: 1px dashed #a0aec0;
-                        border-radius: 6px;
-                        padding: 10px 12px;
-                        min-height: 60px;
-                        font-size: 10px;
-                        color: #4a5568;
-                        background: #fafafa;
-                    }
-                </style>
-            </head>
-            <body>
-                <div class="header">
-                    <div>
-                        <h1 class="title">📋 Fiche Technique & Nomenclature Matériel</h1>
-                        <p class="subtitle">ScenoPlan — Conception Scénographique & Fiches Prestataires</p>
-                    </div>
-                    <div class="meta">
-                        <div><strong>Projet :</strong> ${projectName}</div>
-                        <div><strong>Édité le :</strong> ${dateStr}</div>
-                        <div><strong>Salle / Scène :</strong> ${bom.sceneWidth}m × ${bom.sceneHeight}m (${bom.sceneArea} m²)</div>
-                    </div>
-                </div>
-
-                <div class="kpis">
-                    <div class="kpi">
-                        <div class="kpi-val">${bom.totalItems}</div>
-                        <div class="kpi-lbl">Total Matériel Posé</div>
-                    </div>
-                    <div class="kpi">
-                        <div class="kpi-val">${bom.totalSeats}</div>
-                        <div class="kpi-lbl">Places Assises Totales</div>
-                    </div>
-                    <div class="kpi">
-                        <div class="kpi-val">${bom.totalLinear.toFixed(1)} m</div>
-                        <div class="kpi-lbl">Linéaire Cloisons / Barrières</div>
-                    </div>
-                    <div class="kpi">
-                        <div class="kpi-val">${bom.totalOccupiedArea.toFixed(1)} m²</div>
-                        <div class="kpi-lbl">Emprise Mobilier</div>
-                    </div>
-                    <div class="kpi">
-                        <div class="kpi-val">${bom.freeArea.toFixed(1)} m²</div>
-                        <div class="kpi-lbl">Surface Libre Dégagée</div>
-                    </div>
-                </div>
-
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Désignation Matériel</th>
-                            <th>Catégorie</th>
-                            <th>Dimensions (L × P)</th>
-                            <th style="text-align:center;">Quantité</th>
-                            <th style="text-align:right;">Linéaire / Surface Totale</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${rowsHtml}
-                    </tbody>
-                </table>
-
-                <div class="signatures">
-                    <div class="sig-box">
-                        <strong>Régie Générale / Responsable Technique</strong><br>
-                        Nom, date et signature pour accord :
-                    </div>
-                    <div class="sig-box">
-                        <strong>Prestataire Audiovisuel / Fournisseur Mobilier</strong><br>
-                        Bon de prise en charge et livraison :
-                    </div>
-                </div>
-            </body>
-            </html>
-        `);
         printWin.document.close();
-        printWin.focus();
-        setTimeout(() => printWin.print(), 300);
     }
+
 
     // ─── Serialization ─────────────────────────────────────────────
 
@@ -2211,14 +2144,51 @@ class CanvasEngine {
     deserialize(json) {
         try {
             const data = JSON.parse(json);
-            if (data.version !== 1) throw new Error('Version incompatible');
-            document.getElementById('project-name').value = data.projectName || 'Projet';
-            this.sceneWidth = data.sceneWidth || 30;
-            this.sceneHeight = data.sceneHeight || 20;
-            this.gridSize = data.gridSize || 0.5;
-            this.elements = data.elements || [];
-            this._nextId = Math.max(...this.elements.map(el => el.uid || 0), 0) + 1;
+            if (!data || typeof data !== 'object' || data.version !== 1) {
+                throw new Error('Version incompatible');
+            }
+            if (!Array.isArray(data.elements)) {
+                throw new Error('Format elements invalide');
+            }
+
+            const validElements = [];
+            for (const raw of data.elements) {
+                if (!raw || typeof raw !== 'object') continue;
+                const x = Number(raw.x);
+                const y = Number(raw.y);
+                const w = Number(raw.width);
+                const h = Number(raw.height);
+                if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+                    continue;
+                }
+                const sanitized = {
+                    ...raw,
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                    rotation: Number.isFinite(Number(raw.rotation)) ? Number(raw.rotation) : 0,
+                    opacity: Number.isFinite(Number(raw.opacity)) ? Math.max(0.05, Math.min(1, Number(raw.opacity))) : 1,
+                    name: typeof raw.name === 'string' ? raw.name.slice(0, 120) : 'Élément',
+                    color: typeof raw.color === 'string' ? raw.color.slice(0, 24) : '#5D7A99'
+                };
+                if (typeof raw.textContent === 'string') {
+                    sanitized.textContent = raw.textContent.slice(0, 240);
+                }
+                validElements.push(sanitized);
+            }
+
+            const clamp = (v, min, max, def) => (Number.isFinite(Number(v)) ? Math.max(min, Math.min(max, Number(v))) : def);
+            document.getElementById('project-name').value = typeof data.projectName === 'string'
+                ? data.projectName.slice(0, 120)
+                : 'Projet';
+            this.sceneWidth = clamp(data.sceneWidth, 5, 250, 30);
+            this.sceneHeight = clamp(data.sceneHeight, 5, 250, 20);
+            this.gridSize = clamp(data.gridSize, 0.1, 10, 0.5);
+            this.elements = validElements;
+            this._nextId = this._computeMaxUid(this.elements) + 1;
             this.selectedElement = null;
+            this.selectedElements = [];
             this.undoStack = [];
             this.redoStack = [];
             this.fitView();
@@ -2226,7 +2196,9 @@ class CanvasEngine {
             return true;
         } catch (e) {
             console.error('Failed to load project:', e);
-            alert('Erreur lors du chargement du projet.');
+            if (typeof alert === 'function') {
+                alert('Erreur lors du chargement du projet : fichier invalide.');
+            }
             return false;
         }
     }
