@@ -140,6 +140,16 @@ export const FURNITURE_LIBRARY = {
                 description: "Canapé 3 places"
             },
             {
+                id: "pmr-seat",
+                name: "Place PMR",
+                width: 0.8,
+                height: 1.3,
+                color: "#2B8AE2",
+                shape: "pmr",
+                seats: 1,
+                description: "Emplacement PMR réglementaire (0.80m × 1.30m)"
+            },
+            {
                 id: "bench",
                 name: "Banc",
                 width: 1.8,
@@ -314,6 +324,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.1,
                 color: "#333344",
                 shape: "rect",
+                powerWatts: 180,
                 description: "Écran TV 55 pouces"
             },
             {
@@ -323,6 +334,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.55,
                 color: "#1e222b",
                 shape: "tv-switch",
+                powerWatts: 220,
                 description: "Meuble TV avec plateau, écran 55\", console Nintendo Switch et 2 manettes"
             },
             {
@@ -332,6 +344,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.35,
                 color: "#2A2A3A",
                 shape: "rect",
+                powerWatts: 350,
                 description: "Enceinte sur pied"
             },
             {
@@ -341,6 +354,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.3,
                 color: "#FFD700",
                 shape: "circle",
+                powerWatts: 150,
                 description: "Spot d'éclairage"
             },
             {
@@ -350,6 +364,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.45,
                 color: "#3377FF",
                 shape: "spotlight",
+                powerWatts: 350,
                 description: "Lyre robotisée motorisée avec faisceau"
             },
             {
@@ -359,6 +374,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.5,
                 color: "#FFAA22",
                 shape: "spotlight",
+                powerWatts: 200,
                 description: "Projecteur PAR sur pied télescopique"
             },
             {
@@ -368,6 +384,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.5,
                 color: "#EEEEEE",
                 shape: "spotlight",
+                powerWatts: 1200,
                 description: "Poursuite de scène sur trépied lourd"
             },
             {
@@ -377,6 +394,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.3,
                 color: "#556677",
                 shape: "computer",
+                powerWatts: 90,
                 description: "Ordinateur portable ouvert"
             },
             {
@@ -386,6 +404,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.4,
                 color: "#334455",
                 shape: "computer",
+                powerWatts: 350,
                 description: "Poste de travail PC avec écran et clavier"
             },
             {
@@ -395,6 +414,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.3,
                 color: "#181C24",
                 shape: "computer",
+                powerWatts: 650,
                 description: "Tour PC gaming avec vitre en verre trempé et ventilateurs ARGB"
             },
             {
@@ -404,6 +424,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.7,
                 color: "#141720",
                 shape: "computer",
+                powerWatts: 750,
                 description: "Station gaming : Écran 34\", tour ARGB, clavier mécanique & souris"
             },
             {
@@ -414,6 +435,15 @@ export const FURNITURE_LIBRARY = {
                 color: "#CC4444",
                 shape: "rect",
                 description: "Boîtier de raccordement"
+            },
+            {
+                id: "tgbt-panel",
+                name: "Armoire TGBT 32A",
+                width: 0.8,
+                height: 0.5,
+                color: "#E63946",
+                shape: "iso-sign",
+                description: "Tableau général basse tension / coupure d'urgence"
             }
         ]
     },
@@ -592,8 +622,27 @@ export const FURNITURE_LIBRARY = {
                 width: 0.6,
                 height: 0.08,
                 color: "#22BB44",
-                shape: "rect",
+                shape: "iso-sign",
                 description: "Panneau sortie de secours"
+            },
+            {
+                id: "baes-exit",
+                name: "BAES Sortie",
+                width: 0.4,
+                height: 0.16,
+                color: "#1DB954",
+                shape: "iso-sign",
+                powerWatts: 5,
+                description: "Bloc autonome d'éclairage de sécurité (ISO 7010)"
+            },
+            {
+                id: "dae-defib",
+                name: "Défibrillateur (DAE)",
+                width: 0.35,
+                height: 0.35,
+                color: "#16A34A",
+                shape: "iso-sign",
+                description: "Défibrillateur automatisé externe (ISO 7010)"
             },
             {
                 id: "fire-lane",
@@ -635,6 +684,7 @@ export const FURNITURE_LIBRARY = {
                 height: 2.0,
                 color: "#444466",
                 shape: "rect",
+                powerWatts: 800,
                 description: "Régie son / mixage"
             },
             {
@@ -644,6 +694,7 @@ export const FURNITURE_LIBRARY = {
                 height: 1.8,
                 color: "#555577",
                 shape: "rect",
+                powerWatts: 600,
                 description: "Régie éclairage"
             },
             {
@@ -653,6 +704,7 @@ export const FURNITURE_LIBRARY = {
                 height: 2.0,
                 color: "#335555",
                 shape: "rect",
+                powerWatts: 1500,
                 description: "Régie vidéo / réalisation"
             },
             {

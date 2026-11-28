@@ -22,12 +22,6 @@ function copyLegacyAssets() {
           fs.copyFileSync(src, dest);
         }
       }
-
-      const libSrc = path.resolve(__dirname, 'lib');
-      const libDest = path.resolve(distDir, 'lib');
-      if (fs.existsSync(libSrc)) {
-        fs.cpSync(libSrc, libDest, { recursive: true });
-      }
     },
   };
 }

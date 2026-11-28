@@ -25,5 +25,11 @@ jobs:
         with:
           node-version: 20
 
+      - name: Installation des dépendances
+        run: npm ci
+
       - name: Exécution de la suite de tests
         run: npm test
+
+      - name: Build de production (Vite)
+        run: npm run build

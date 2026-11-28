@@ -64,7 +64,7 @@ function installCanvasMockGlobals() {
 
 registerAsyncSuite(async () => {
     const canvasUrl = pathToFileURL(path.join(__dirname, '..', '..', 'src', 'canvas', 'index.js')).href;
-    const { CanvasEngine } = await import(canvasUrl);
+    const { CanvasEngine, auditERPLayout, extractNammPosts } = await import(canvasUrl);
 
     function createEngineInstance() {
         installCanvasMockGlobals();
@@ -255,6 +255,87 @@ registerAsyncSuite(async () => {
             assert.strictEqual(engine.elements.length, 2);
             assert.strictEqual(engine.elements[0].shape, 'polygon');
             assert.strictEqual(engine.elements[0].points.length, 6);
+        });
+
+        test('freeArea BOM exclut zones/tapis/textes et calcule le bilan électrique & CSV sécurisé', () => {
+            const engine = createEngineInstance();
+            engine.addElement({ id: 'zone', name: 'Zone Libre', isZone: true, category: 'zone', shape: 'carpet', width: 20, height: 15, color: '#6c8cff' }, 10, 10);
+            engine.addElement({ id: 'setup-gamer', name: '=Poste 01 "VIP"', category: 'tech', shape: 'computer', width: 1.2, height: 0.7, powerWatts: 750, color: '#141720' }, 5, 5);
+            engine.addElement({ id: 'tv-stand-switch', name: 'Poste 02 Switch', category: 'tech', shape: 'tv-switch', width: 1.4, height: 0.55, powerWatts: 220, color: '#1e222b' }, 8, 5);
+
+            const bom = engine.getBOMInventory();
+            assert.ok(bom.freeArea > 595, `La zone 20x15 ne doit pas réduire freeArea (obtenu ${bom.freeArea})`);
+            assert.strictEqual(bom.totalPowerWatts, 970);
+            assert.strictEqual(bom.circuits16A, 1);
+
+            const csv = engine.exportBOMCSV();
+            assert.ok(csv.includes('""VIP""'), 'Les guillemets doivent être doublés dans le CSV');
+            assert.ok(csv.includes("\"'=Poste 01"), 'Les formules CSV (=, +, -, @) doivent être neutralisées');
+
+            const nammExport = extractNammPosts(engine.elements);
+            assert.strictEqual(nammExport.totalPosts, 2);
+            assert.strictEqual(nammExport.posts[1].label, 'Poste 02 Switch');
+        });
+
+        test('Redimensionnement d un élément pivoté 90° préserve les dimensions locales', () => {
+            const engine = createEngineInstance();
+            const wall = engine.addElement({ id: 'wall', name: 'Mur', isWall: true, shape: 'rect', width: 4, height: 0.2, color: '#9A9AAA' }, 10, 10);
+            wall.rotation = 90;
+            engine.selectElement(wall);
+            engine.resizeHandle = 5; // right-center (local +width)
+            engine._resizeOriginal = { x: wall.x, y: wall.y, width: wall.width, height: wall.height, rotation: 90 };
+
+            // Local right-center on 90° element corresponds to +Y in world space
+            const centerWorld = { x: wall.x + wall.width / 2, y: wall.y + wall.height / 2 };
+            const targetWorld = { x: centerWorld.x, y: centerWorld.y + 3.0 };
+            const targetScreen = engine.sceneToScreen(targetWorld.x, targetWorld.y);
+
+            engine.snapToGrid = false;
+            engine.performResize(targetScreen.x, targetScreen.y, false);
+            assert.ok(Math.abs(wall.width - 5.0) < 0.05, `La largeur locale doit passer de 4m à 5m (obtenu ${wall.width})`);
+            assert.ok(Math.abs(wall.height - 0.2) < 0.05, `L épaisseur locale doit rester 0.2m (obtenu ${wall.height})`);
+        });
+
+        test('Groupement, câblage linéaire et calibration 2 points', () => {
+            const engine = createEngineInstance();
+            const a = engine.addElement({ id: 'chair', name: 'C1', width: 0.45, height: 0.45, shape: 'chair', color: '#4A607A' }, 2, 2);
+            const b = engine.addElement({ id: 'chair', name: 'C2', width: 0.45, height: 0.45, shape: 'chair', color: '#4A607A' }, 3, 2);
+            engine.selectElement(a, false);
+            engine.selectElement(b, true);
+            const gid = engine.groupSelection();
+            assert.ok(gid && a.groupId === gid && b.groupId === gid);
+            assert.strictEqual(engine.ungroupSelection(), true);
+            assert.strictEqual(a.groupId, undefined);
+
+            engine.setTool('cable');
+            engine.cableKind = 'DMX';
+            engine.isDrawingCable = true;
+            engine.cablePoints = [{ x: 1, y: 1 }, { x: 4, y: 1 }, { x: 4, y: 5 }];
+            const cable = engine.finishCable();
+            assert.strictEqual(cable.shape, 'cable');
+            assert.strictEqual(engine.getBOMInventory().totalCableLinear, 7);
+
+            const bg = engine.setBackgroundImage('data:image/png;base64,abc', 1000, 500);
+            assert.strictEqual(bg.width, 30);
+            assert.strictEqual(engine.calibrateBackground({ x: 0, y: 0 }, { x: 2, y: 0 }, 4), true);
+            assert.strictEqual(engine.backgroundImage.width, 60);
+        });
+
+        test('Audit ERP (Art. AM 18 > 16 chaises, sortie bloquée, PMR) et validation stricte deserialize', () => {
+            const engine = createEngineInstance();
+            engine.generateChairBlock({ rows: 2, seatsPerRow: 20, hasAisle: false, rotation: 180 });
+            engine.addElement({ id: 'exit-sign', name: 'Sortie', shape: 'iso-sign', width: 0.6, height: 0.2, color: '#22BB44' }, 1, 1);
+            engine.addElement({ id: 'table-rect-6', name: 'Obstacle', shape: 'rect', width: 1.8, height: 0.8, color: '#8B7355' }, 1, 1.4);
+
+            const bom = engine.getBOMInventory();
+            const audit = auditERPLayout(engine.elements, bom);
+            assert.strictEqual(audit.status, 'error');
+            assert.ok(audit.findings.some(f => f.code === 'ERP_AM18'));
+            assert.ok(audit.findings.some(f => f.code === 'ERP_EXIT_BLOCKED'));
+
+            assert.strictEqual(engine.deserialize('{"version":1,"elements":[{"x":"bad"}]}'), true);
+            assert.strictEqual(engine.elements.length, 0, 'Un élément corrompu sans dimensions valides doit être ignoré');
+            assert.strictEqual(engine.deserialize('{invalid'), false);
         });
     });
 });

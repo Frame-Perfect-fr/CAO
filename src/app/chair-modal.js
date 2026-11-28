@@ -79,12 +79,18 @@ export function setupChairModal(engine) {
         summaryDims.textContent = `${totalW.toFixed(2)} m × ${totalH.toFixed(2)} m`;
         summaryArea.textContent = `Surface : ~${Math.round(area)} m²`;
 
-        if (hasAisle) {
-            if (aisleWidth >= 1.40) {
-                summaryErp.textContent = 'Conforme ERP (2 UP)';
+        const maxPerBlock = (hasAisle && seats > 1) ? Math.ceil(seats / 2) : seats;
+        if (hasAisle && seats > 1) {
+            if (maxPerBlock > 16) {
+                summaryErp.textContent = `Non conforme Art. AM 18 (${maxPerBlock}/16 sièges/bloc)`;
+                summaryErp.className = 'metric-val';
+                summaryErp.style.color = '#ff5555';
+            } else if (aisleWidth >= 1.40) {
+                summaryErp.textContent = `Conforme ERP (2 UP • ${maxPerBlock}/16 par bloc)`;
                 summaryErp.className = 'metric-val success';
+                summaryErp.style.color = '';
             } else if (aisleWidth >= 0.90) {
-                summaryErp.textContent = 'Conforme ERP (1 UP)';
+                summaryErp.textContent = `Conforme ERP (1 UP • ${maxPerBlock}/16 par bloc)`;
                 summaryErp.className = 'metric-val';
                 summaryErp.style.color = '#ffbe3b';
             } else {
@@ -93,9 +99,9 @@ export function setupChairModal(engine) {
                 summaryErp.style.color = '#ff5555';
             }
         } else {
-            summaryErp.textContent = seats > 16 ? 'Avertissement: >16 chaises sans allée' : 'Bloc continu standard';
+            summaryErp.textContent = seats > 16 ? `Non conforme Art. AM 18 (${seats}/16 sièges)` : `Bloc conforme (${seats}/16 sièges)`;
             summaryErp.className = 'metric-val';
-            summaryErp.style.color = seats > 16 ? '#ffbe3b' : 'var(--text-primary)';
+            summaryErp.style.color = seats > 16 ? '#ff5555' : 'var(--text-primary)';
         }
     }
 

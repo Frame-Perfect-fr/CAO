@@ -538,8 +538,8 @@ export function renderFurnitureOnCanvas(ctx, element, ppm, selected, showDimensi
     ctx.rotate((element.rotation || 0) * Math.PI / 180);
     ctx.globalAlpha = element.opacity !== undefined ? element.opacity : 1;
 
-    const fillColor = element.color;
-    const strokeColor = selected ? 'var(--accent)' : adjustBrightness(fillColor, -30);
+    const fillColor = element.color || '#5D7A99';
+    const strokeColor = selected ? '#6c8cff' : adjustBrightness(fillColor, -30);
     const lineWidth = selected ? 2 : 1;
 
     switch (element.shape) {
@@ -1127,6 +1127,72 @@ export function renderFurnitureOnCanvas(ctx, element, ppm, selected, showDimensi
             break;
         }
 
+        case "text":
+            ctx.fillStyle = fillColor || '#e8eaf0';
+            ctx.font = `600 ${Math.max(12, h * 0.7)}px Inter, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(element.textContent || element.name || 'Texte', 0, 0);
+            break;
+
+        case "cable":
+            if (Array.isArray(element.points) && element.points.length >= 2) {
+                ctx.strokeStyle = selected ? '#ffffff' : (fillColor || '#f59e0b');
+                ctx.lineWidth = selected ? 3.5 : 2.5;
+                ctx.setLineDash([7, 4]);
+                ctx.beginPath();
+                element.points.forEach((pt, idx) => {
+                    const px = pt.x * ppm - w / 2;
+                    const py = pt.y * ppm - h / 2;
+                    if (idx === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillStyle = fillColor || '#f59e0b';
+                element.points.forEach(pt => {
+                    ctx.beginPath();
+                    ctx.arc(pt.x * ppm - w / 2, pt.y * ppm - h / 2, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+            break;
+
+        case "pmr":
+            ctx.fillStyle = (fillColor || '#2B8AE2') + '33';
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = lineWidth;
+            ctx.setLineDash([4, 3]);
+            roundedRect(ctx, -w / 2, -h / 2, w, h, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = fillColor || '#2B8AE2';
+            ctx.font = `700 ${Math.max(9, Math.min(13, w * 0.28))}px Inter, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('♿ PMR', 0, 0);
+            break;
+
+        case "iso-sign": {
+            ctx.fillStyle = fillColor || '#1DB954';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(1.2, lineWidth);
+            roundedRect(ctx, -w / 2, -h / 2, w, h, 3);
+            ctx.fill();
+            ctx.stroke();
+            const elId = (element.id || '').toLowerCase();
+            const iconTxt = elId.includes('tgbt') ? '⚡' : elId.includes('dae') ? '✚' : '➜';
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `700 ${Math.max(8, Math.min(13, Math.min(w, h) * 0.65))}px Inter, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            if (w >= 14 && h >= 10) {
+                ctx.fillText(iconTxt, 0, 0);
+            }
+            break;
+        }
+
         default:
             ctx.fillStyle = fillColor;
             ctx.strokeStyle = strokeColor;
@@ -1147,7 +1213,9 @@ export function renderFurnitureOnCanvas(ctx, element, ppm, selected, showDimensi
     const isChair = element.shape === 'chair' || element.category === 'chairs' || (element.id && element.id.startsWith('chair'));
     const label = element.name || element.id;
 
-    if (isChair) {
+    if (element.shape === 'text' || element.shape === 'pmr' || element.shape === 'iso-sign' || element.shape === 'cable') {
+        // Rendered inside their dedicated shape cases
+    } else if (isChair) {
         // Draw chair row/seat number directly on cushion, upright and crisp
         if (w >= 13 && label) {
             if (label.length <= 6 || w >= 30) {

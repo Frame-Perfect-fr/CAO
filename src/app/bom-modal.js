@@ -2,6 +2,8 @@
    ScenoPlan — Bill of Materials (BOM) Modal Controller
    ================================================================ */
 
+import { auditERPLayout, downloadNammPostsJSON } from '../canvas/index.js';
+
 function escapeHtml(str) {
     if (!str) return '';
     return String(str).replace(/[&<>"']/g, m => ({
@@ -16,6 +18,7 @@ export function setupBomModal(engine) {
     const btnCloseBom = document.getElementById('btn-close-bom-modal');
     const btnExportBomCsv = document.getElementById('btn-export-bom-csv');
     const btnPrintBom = document.getElementById('btn-print-bom');
+    const btnExportNamm = document.getElementById('btn-export-namm');
     const bomSearchInput = document.getElementById('bom-search');
     const bomTbody = document.getElementById('bom-tbody');
     const bomEmptyMsg = document.getElementById('bom-empty-msg');
@@ -44,16 +47,50 @@ export function setupBomModal(engine) {
         const totalSeatsEl = document.getElementById('bom-total-seats');
         const totalLinearEl = document.getElementById('bom-total-linear');
         const occupiedAreaEl = document.getElementById('bom-occupied-area');
+        const totalPowerEl = document.getElementById('bom-total-power');
+        const erpAuditEl = document.getElementById('bom-erp-audit');
         const footerInfoEl = document.getElementById('bom-footer-info');
 
         if (totalItemsEl) totalItemsEl.textContent = bom.totalItems.toString();
         if (totalSeatsEl) totalSeatsEl.textContent = bom.totalSeats.toString();
-        if (totalLinearEl) totalLinearEl.textContent = `${bom.totalLinear.toFixed(1)} m`;
+        if (totalLinearEl) totalLinearEl.textContent = `${(bom.totalLinear + (bom.totalCableLinear || 0)).toFixed(1)} m`;
         if (occupiedAreaEl) occupiedAreaEl.textContent = `${bom.totalOccupiedArea.toFixed(1)} m²`;
+        if (totalPowerEl) totalPowerEl.textContent = `${bom.totalKilowatts.toFixed(2)} kW (${bom.circuits16A}×16A)`;
+
+        if (erpAuditEl) {
+            const audit = auditERPLayout(engine.elements || [], bom);
+            erpAuditEl.textContent = '';
+            erpAuditEl.className = `bom-erp-audit status-${audit.status}`;
+            const header = document.createElement('div');
+            header.className = 'erp-audit-header';
+            header.textContent = audit.status === 'ok'
+                ? '🛡️ Audit ERP : Conforme'
+                : audit.status === 'warn'
+                    ? `⚠️ Audit ERP : ${audit.warnsCount} point(s) d'attention`
+                    : `🚨 Audit ERP : ${audit.errorsCount} non-conformité(s)`;
+            erpAuditEl.appendChild(header);
+
+            if (audit.findings.length > 0) {
+                const list = document.createElement('ul');
+                list.className = 'erp-audit-list';
+                for (const f of audit.findings) {
+                    const li = document.createElement('li');
+                    li.className = `erp-finding level-${f.level}`;
+                    const strong = document.createElement('strong');
+                    strong.textContent = f.title;
+                    const span = document.createElement('span');
+                    span.textContent = ` — ${f.detail}`;
+                    li.appendChild(strong);
+                    li.appendChild(span);
+                    list.appendChild(li);
+                }
+                erpAuditEl.appendChild(list);
+            }
+        }
 
         const rawName = document.getElementById('project-name')?.value || 'Mon Projet';
         if (footerInfoEl) {
-            footerInfoEl.textContent = `Projet : ${rawName} | Salle : ${bom.sceneWidth}×${bom.sceneHeight}m (${bom.sceneArea} m²) | Surface libre : ${bom.freeArea.toFixed(1)} m²`;
+            footerInfoEl.textContent = `Projet : ${rawName} | Salle : ${bom.sceneWidth}×${bom.sceneHeight}m (${bom.sceneArea} m²) | Surface libre : ${bom.freeArea.toFixed(1)} m² | ${Math.round(bom.totalAmps230V)} A`;
         }
 
         const q = currentBomSearch.trim().toLowerCase();
@@ -149,6 +186,13 @@ export function setupBomModal(engine) {
             if (typeof engine.printBOMTechnicalSheet === 'function') {
                 engine.printBOMTechnicalSheet();
             }
+        });
+    }
+
+    if (btnExportNamm) {
+        btnExportNamm.addEventListener('click', () => {
+            const rawName = document.getElementById('project-name')?.value || 'Projet';
+            downloadNammPostsJSON(engine.elements || [], rawName);
         });
     }
 

@@ -105,6 +105,13 @@ export class ThreeEngine {
         this.raycaster = new THREE.Raycaster();
         this.mouse = new THREE.Vector2();
         this.tooltipEl = null;
+        this.onElementSelect = null;
+        this._pointerDownPos = null;
+
+        // Demand-driven rendering state
+        this._needsRender = true;
+        this._controlsDampingFrames = 0;
+        this.isDisposed = false;
 
         this.init();
     }
@@ -143,6 +150,8 @@ export class ThreeEngine {
         this.controls.minDistance = 2;
         this.controls.maxDistance = 160;
         this.controls.target.set(0, 0, 0);
+        this.controls.addEventListener('change', () => this.requestRender(10));
+        this.controls.addEventListener('end', () => this.requestRender(25));
 
         this.stageFloorGroup = new THREE.Group();
         this.scene.add(this.stageFloorGroup);
@@ -164,7 +173,11 @@ export class ThreeEngine {
             this.onMouseMove(e);
             this.onWalkMouseMove(e);
         });
-        this.renderer.domElement.addEventListener('mousedown', (e) => this.onWalkMouseDown(e));
+        this.renderer.domElement.addEventListener('mousedown', (e) => {
+            this._pointerDownPos = { x: e.clientX, y: e.clientY };
+            this.onWalkMouseDown(e);
+        });
+        this.renderer.domElement.addEventListener('click', (e) => this.onCanvasClick(e));
         window.addEventListener('mouseup', () => this.onWalkMouseUp());
         this.renderer.domElement.addEventListener('mouseleave', () => {
             this.hideTooltip();
@@ -175,7 +188,7 @@ export class ThreeEngine {
         window.addEventListener('keyup', (e) => this.onWalkKeyUp(e));
 
         this.isInitialized = true;
-        this.animate();
+        this.requestRender(5);
     }
 
     createTooltip() {
@@ -238,6 +251,7 @@ export class ThreeEngine {
             this.lights.spot1.intensity = 0;
             this.lights.spot2.intensity = 0;
         }
+        this.requestRender(2);
     }
 
     buildFloor(sceneWidth = 30, sceneHeight = 20) {
@@ -284,6 +298,7 @@ export class ThreeEngine {
     setFloorTexture(type) {
         this.floorType = type;
         this.applyFloorTexture();
+        this.requestRender(2);
     }
 
     applyFloorTexture() {
@@ -291,6 +306,11 @@ export class ThreeEngine {
 
         const w = this.sceneWidth || 30;
         const h = this.sceneHeight || 20;
+
+        if (this.stageFloorMesh.material.map) {
+            this.stageFloorMesh.material.map.dispose();
+            this.stageFloorMesh.material.map = null;
+        }
 
         if (this.floorType === 'studio') {
             this.stageFloorMesh.material.map = null;
@@ -352,8 +372,10 @@ export class ThreeEngine {
                 create3DZone(el, sceneW, sceneH, this.zoneGroup);
             } else if (this.isWallElement(el)) {
                 create3DWall(el, sceneW, sceneH, this.wallGroup);
-            } else if (el.isText) {
+            } else if (el.isText || el.shape === 'text') {
                 // Text marker omitted in 3D
+            } else if (el.shape === 'cable') {
+                // Cables stay flat on the 2D floorplan
             } else if (isStandardChairElement(el)) {
                 chairElements.push(el);
             } else {
@@ -377,12 +399,14 @@ export class ThreeEngine {
         this.lights.spot2.target.position.set(0, 0, 0);
         this.scene.add(this.lights.spot1.target);
         this.scene.add(this.lights.spot2.target);
+        this.requestRender(2);
     }
 
     isZoneElement(el) {
         return el.isZone === true ||
                el.id === 'zone' ||
                el.shape === 'carpet' ||
+               el.shape === 'carpet-circle' ||
                el.category === 'zone' ||
                (typeof el.name === 'string' && el.name.toLowerCase().startsWith('zone'));
     }
@@ -394,15 +418,31 @@ export class ThreeEngine {
                (typeof el.name === 'string' && el.name.toLowerCase().startsWith('mur'));
     }
 
+    disposeMaterial(mat) {
+        if (!mat) return;
+        const textureProps = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'];
+        for (const prop of textureProps) {
+            if (mat[prop] && typeof mat[prop].dispose === 'function') {
+                mat[prop].dispose();
+                mat[prop] = null;
+            }
+        }
+        if (typeof mat.dispose === 'function') {
+            mat.dispose();
+        }
+    }
+
     clearGroup(group) {
+        if (!group) return;
+        const disposeMat = (m) => ThreeEngine.prototype.disposeMaterial(m);
         while (group.children.length > 0) {
             const child = group.children[0];
             group.remove(child);
             child.traverse((obj) => {
                 if (obj.geometry) obj.geometry.dispose();
                 if (obj.material) {
-                    if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-                    else obj.material.dispose();
+                    if (Array.isArray(obj.material)) obj.material.forEach(disposeMat);
+                    else disposeMat(obj.material);
                 }
                 if (obj.isInstancedMesh && typeof obj.dispose === 'function') {
                     obj.dispose();
@@ -653,12 +693,17 @@ export class ThreeEngine {
                 this.camera.position.set(0, 1.70, 16);
                 t.set(0, 1.4, 0);
                 break;
+            case 'seated':
+                this.camera.position.set(0, 1.20, 14);
+                t.set(0, 1.20, 0);
+                break;
             case 'stage-front':
                 this.camera.position.set(0, 7, 20);
                 t.set(0, 0.8, 0);
                 break;
         }
         this.controls.update();
+        this.requestRender(10);
     }
 
     // ─── Live Show DMX Simulation ───────────────────────────────────
@@ -686,6 +731,7 @@ export class ThreeEngine {
             });
         }
 
+        this.requestRender(2);
         return this.isLiveShow;
     }
 
@@ -717,6 +763,7 @@ export class ThreeEngine {
         if (walkBtnText) walkBtnText.textContent = 'Quitter ZQSD';
         const walkBtn = document.getElementById('btn-three-walk');
         if (walkBtn) walkBtn.classList.add('active');
+        this.requestRender(2);
     }
 
     stopWalkMode() {
@@ -735,6 +782,7 @@ export class ThreeEngine {
         if (walkBtnText) walkBtnText.textContent = 'Visite ZQSD';
         const walkBtn = document.getElementById('btn-three-walk');
         if (walkBtn) walkBtn.classList.remove('active');
+        this.requestRender(5);
     }
 
     onWalkKeyDown(e) {
@@ -825,14 +873,58 @@ export class ThreeEngine {
         this.container.style.cursor = 'default';
     }
 
+    onCanvasClick(e) {
+        if (this.isWalkMode || !this.onElementSelect) return;
+        if (this._pointerDownPos) {
+            const moved = Math.hypot(e.clientX - this._pointerDownPos.x, e.clientY - this._pointerDownPos.y);
+            if (moved > 5) return;
+        }
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        this.mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        this.mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+        this.raycaster.setFromCamera(this.mouse, this.camera);
+        const intersects = this.raycaster.intersectObjects(this.furnitureGroup.children, true);
+        if (intersects.length > 0) {
+            const hit = intersects[0];
+            let el = hit.object.userData.element;
+            if (!el && hit.object.isInstancedMesh && hit.instanceId !== undefined && Array.isArray(hit.object.userData.elements)) {
+                const perEl = hit.object.userData.instancesPerElement || 1;
+                el = hit.object.userData.elements[Math.floor(hit.instanceId / perEl)];
+            }
+            if (el) {
+                this.onElementSelect(el);
+                return;
+            }
+        }
+        this.onElementSelect(null);
+    }
+
     showTooltip(screenX, screenY, el) {
         if (!this.tooltipEl) return;
-        this.tooltipEl.innerHTML = `
-            <div class="tooltip-title">${el.name || 'Élément'}</div>
-            <div class="tooltip-details">${el.width}m × ${el.height}m</div>
-        `;
-        this.tooltipEl.style.left = `${screenX + 16}px`;
-        this.tooltipEl.style.top = `${screenY + 16}px`;
+        this.tooltipEl.textContent = '';
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'tooltip-title';
+        titleEl.textContent = el.name || 'Élément';
+
+        const detailsEl = document.createElement('div');
+        detailsEl.className = 'tooltip-details';
+        const w = Number(el.width || 0).toFixed(2).replace(/\.00$/, '');
+        const h = Number(el.height || 0).toFixed(2).replace(/\.00$/, '');
+        detailsEl.textContent = `${w}m × ${h}m`;
+
+        this.tooltipEl.appendChild(titleEl);
+        this.tooltipEl.appendChild(detailsEl);
+
+        const cRect = this.container.getBoundingClientRect();
+        const relX = screenX - cRect.left;
+        const relY = screenY - cRect.top;
+        const clampedX = Math.max(8, Math.min((cRect.width || 800) - 180, relX + 16));
+        const clampedY = Math.max(8, Math.min((cRect.height || 600) - 64, relY + 16));
+
+        this.tooltipEl.style.left = `${clampedX}px`;
+        this.tooltipEl.style.top = `${clampedY}px`;
         this.tooltipEl.style.display = 'block';
     }
 
@@ -842,13 +934,34 @@ export class ThreeEngine {
         }
     }
 
-    // ─── Instant Screenshot ─────────────────────────────────────────
+    // ─── Instant Screenshot (HD or 4K) ────────────────────────────────
 
-    takeScreenshot() {
+    takeScreenshot(highRes4K = false) {
+        if (!this.renderer || !this.camera) return;
+        const origW = this.container.clientWidth || 1280;
+        const origH = this.container.clientHeight || 720;
+        const origPixelRatio = this.renderer.getPixelRatio();
+
+        if (highRes4K) {
+            this.camera.aspect = 3840 / 2160;
+            this.camera.updateProjectionMatrix();
+            this.renderer.setPixelRatio(1);
+            this.renderer.setSize(3840, 2160, false);
+        }
+
         this.renderer.render(this.scene, this.camera);
         const dataUrl = this.renderer.domElement.toDataURL('image/png');
+
+        if (highRes4K) {
+            this.camera.aspect = origW / origH || 1;
+            this.camera.updateProjectionMatrix();
+            this.renderer.setPixelRatio(origPixelRatio);
+            this.renderer.setSize(origW, origH, false);
+            this.renderer.render(this.scene, this.camera);
+        }
+
         const link = document.createElement('a');
-        link.download = `scenoplan-3d-${Date.now()}.png`;
+        link.download = `scenoplan-3d-${highRes4K ? '4K-' : ''}${Date.now()}.png`;
         link.href = dataUrl;
         link.click();
     }
@@ -947,10 +1060,23 @@ export class ThreeEngine {
         }
     }
 
-    // ─── Render Loop ────────────────────────────────────────────────
+    // ─── Render Loop (Demand-driven) ───────────────────────────────
+
+    requestRender(dampingFrames = 0) {
+        if (this.isDisposed) return;
+        this._needsRender = true;
+        if (dampingFrames > this._controlsDampingFrames) {
+            this._controlsDampingFrames = dampingFrames;
+        }
+        if (!this.animationFrameId && typeof requestAnimationFrame !== 'undefined') {
+            this.lastTime = performance.now();
+            this.animationFrameId = requestAnimationFrame(() => this.animate());
+        }
+    }
 
     animate() {
-        this.animationFrameId = requestAnimationFrame(() => this.animate());
+        this.animationFrameId = null;
+        if (this.isDisposed || !this.renderer) return;
 
         const now = performance.now();
         const dt = Math.min((now - this.lastTime) / 1000, 0.1);
@@ -1013,6 +1139,12 @@ export class ThreeEngine {
         }
 
         this.renderer.render(this.scene, this.camera);
+        this._needsRender = false;
+        if (this._controlsDampingFrames > 0) this._controlsDampingFrames--;
+
+        if (this.isWalkMode || this.isLiveShow || this._needsRender || this._controlsDampingFrames > 0) {
+            this.animationFrameId = requestAnimationFrame(() => this.animate());
+        }
     }
 
     onWindowResize() {
@@ -1023,11 +1155,14 @@ export class ThreeEngine {
         this.camera.aspect = w / h;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(w, h);
+        this.requestRender(2);
     }
 
     destroy() {
+        this.isDisposed = true;
         if (this.animationFrameId) {
             cancelAnimationFrame(this.animationFrameId);
+            this.animationFrameId = null;
         }
         this.clearGroup(this.stageFloorGroup);
         this.clearGroup(this.zoneGroup);
