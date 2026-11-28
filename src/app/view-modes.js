@@ -78,7 +78,16 @@ export function setupViewModes(engine) {
         if (screenshotBtn) {
             screenshotBtn.addEventListener('click', () => {
                 if (threeEngine) {
-                    threeEngine.takeScreenshot();
+                    threeEngine.takeScreenshot(false);
+                }
+            });
+        }
+
+        const screenshot4kBtn = document.getElementById('btn-three-screenshot-4k');
+        if (screenshot4kBtn) {
+            screenshot4kBtn.addEventListener('click', () => {
+                if (threeEngine) {
+                    threeEngine.takeScreenshot(true);
                 }
             });
         }
@@ -103,6 +112,11 @@ export function setupViewModes(engine) {
                         window.ThreeEngine = ThreeEngine;
                     }
                     threeEngine = new ThreeEngine('three-container');
+                    threeEngine.onElementSelect = (el) => {
+                        if (engine && typeof engine.selectElement === 'function') {
+                            engine.selectElement(el);
+                        }
+                    };
                     if (typeof window !== 'undefined') {
                         window.sceno3D = threeEngine;
                         window.dispatchEvent(new CustomEvent('three-engine-ready'));
@@ -190,10 +204,7 @@ export function setupViewModes(engine) {
 
     setupThreeToolbar();
 
-    // Eagerly initialize ThreeEngine in real browser environments with WebGL support
-    if (typeof window !== 'undefined' && typeof window.WebGLRenderingContext !== 'undefined') {
-        ensureThreeEngine();
-    }
+    // True lazy initialization: ThreeEngine loads when switching to 3D/Split or exporting GLB.
 
     window.addEventListener('keydown', (e) => {
         if (e.key === 'F2') {

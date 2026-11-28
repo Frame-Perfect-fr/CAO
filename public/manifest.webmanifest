@@ -1,0 +1,24 @@
+{
+  "name": "ScenoPlan — Conception Scénographique",
+  "short_name": "ScenoPlan",
+  "description": "Logiciel CAO 2D/3D hors-ligne pour plans de scènes, salons et conformité ERP.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d0f13",
+  "theme_color": "#6c8cff",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "application/json": [".sceno"]
+      }
+    }
+  ]
+}

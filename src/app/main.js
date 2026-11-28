@@ -4,7 +4,7 @@
    layers panel, modals, toolbar actions, 2D/3D view modes, shortcuts.
    ================================================================ */
 
-import { CanvasEngine } from '../canvas/index.js';
+import { CanvasEngine, auditERPLayout } from '../canvas/index.js';
 import { setupLibraryPanel } from './library-panel.js';
 import { setupPropertiesPanel } from './properties-panel.js';
 import { setupLayersPanel } from './layers-panel.js';
@@ -12,11 +12,33 @@ import { setupChairModal } from './chair-modal.js';
 import { setupBomModal } from './bom-modal.js';
 import { setupViewModes } from './view-modes.js';
 import { loadDefaultDemoScene } from './demo-scene.js';
+import { saveAutosaveProject, loadAutosaveProject, clearAutosaveProject } from './storage.js';
+
+function showToast(message, level = 'info') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const item = document.createElement('div');
+    item.className = `toast-item toast-${level}`;
+    item.textContent = message;
+    container.appendChild(item);
+    setTimeout(() => {
+        item.classList.add('fade-out');
+        setTimeout(() => {
+            if (item.parentNode) item.parentNode.removeChild(item);
+        }, 250);
+    }, 3200);
+}
 
 export function initApp() {
     // 1. Initialize 2D Canvas Engine
     const engine = new CanvasEngine('main-canvas', 'canvas-container');
     engine.fitView();
+
+    // Register Service Worker for offline usage
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator &&
+        typeof location !== 'undefined' && location.protocol.startsWith('http')) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
 
     // 2. Initialize View Modes & 3D Controller
     const viewModes = setupViewModes(engine);
@@ -35,14 +57,51 @@ export function initApp() {
     const { chairModal, openChairModal, closeChairModal } = setupChairModal(engine);
     const { bomModal, openBOMModal, closeBOMModal } = setupBomModal(engine);
 
-    // 6. Stats & Real-time 2D->3D Sync
+    // 6. Stats, ERP live pill, Auto-Save & Real-time 2D->3D Sync
+    let hasUnsavedChanges = false;
+    let autosaveTimer = null;
+
     function updateStats() {
         const statEl = document.getElementById('stat-elements');
         const statSurf = document.getElementById('stat-surface');
         const layersBadge = document.getElementById('layers-badge');
+        const statusPower = document.getElementById('status-power');
+        const statusErp = document.getElementById('status-erp');
+
         if (statEl) statEl.textContent = engine.elements.length.toString();
         if (layersBadge) layersBadge.textContent = engine.elements.length.toString();
         if (statSurf) statSurf.textContent = `${(engine.sceneWidth * engine.sceneHeight).toFixed(0)} m²`;
+
+        if ((statusPower || statusErp) && typeof engine.getBOMInventory === 'function') {
+            const bom = engine.getBOMInventory();
+            if (statusPower) {
+                statusPower.textContent = `⚡ ${bom.totalKilowatts.toFixed(2)} kW • ${bom.circuits16A}×16A`;
+            }
+            if (statusErp) {
+                const audit = auditERPLayout(engine.elements, bom);
+                statusErp.className = `status-pill status-${audit.status}`;
+                statusErp.textContent = audit.status === 'ok'
+                    ? '🛡️ ERP: OK'
+                    : audit.status === 'warn'
+                        ? `⚠️ ERP: ${audit.warnsCount}`
+                        : `🚨 ERP: ${audit.errorsCount}`;
+            }
+        }
+    }
+
+    function scheduleAutosave() {
+        hasUnsavedChanges = true;
+        const badge = document.getElementById('autosave-status');
+        if (badge) badge.textContent = 'Enregistrement…';
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(async () => {
+            const projectName = document.getElementById('project-name')?.value || 'Projet';
+            const saved = await saveAutosaveProject(engine.serialize(), projectName);
+            if (saved && badge) {
+                badge.textContent = 'Auto-save OK';
+                hasUnsavedChanges = false;
+            }
+        }, 600);
     }
 
     engine.onElementsChange = () => {
@@ -51,7 +110,13 @@ export function initApp() {
             layersPanel.renderLayersList();
         }
         viewModes.syncThreeIfVisible();
+        scheduleAutosave();
     };
+
+    const statusErpBtn = document.getElementById('status-erp');
+    if (statusErpBtn) {
+        statusErpBtn.addEventListener('click', () => openBOMModal());
+    }
 
     // 7. Canvas Toolbar
     document.querySelectorAll('.canvas-tool[data-tool]').forEach(btn => {
@@ -90,6 +155,8 @@ export function initApp() {
     document.getElementById('btn-new').addEventListener('click', () => {
         if (engine.elements.length > 0 && !confirm('Créer un nouveau projet ? Les modifications non sauvegardées seront perdues.')) return;
         engine.clearAll();
+        engine.clearBackgroundImage();
+        clearAutosaveProject();
         document.getElementById('project-name').value = 'Nouveau Projet';
         engine.sceneWidth = 30;
         engine.sceneHeight = 20;
@@ -97,6 +164,7 @@ export function initApp() {
         document.getElementById('scene-height').value = 20;
         document.getElementById('stat-surface').textContent = '600 m²';
         engine.fitView();
+        showToast('Nouveau projet initialisé');
     });
 
     document.getElementById('btn-save').addEventListener('click', () => {
@@ -139,6 +207,47 @@ export function initApp() {
         reader.readAsText(file);
         e.target.value = '';
     });
+
+    const btnBgPlan = document.getElementById('btn-bg-plan');
+    const bgPlanInput = document.getElementById('bg-plan-input');
+    if (btnBgPlan && bgPlanInput) {
+        btnBgPlan.addEventListener('click', () => bgPlanInput.click());
+        bgPlanInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                engine.setBackgroundImage(ev.target.result);
+                showToast('Fond de plan importé — utilisez l\'outil Étalonner (2 points) pour caler l\'échelle', 'success');
+            };
+            reader.readAsDataURL(file);
+            e.target.value = '';
+        });
+    }
+
+    const cableKindSelect = document.getElementById('cable-kind-select');
+    if (cableKindSelect) {
+        cableKindSelect.addEventListener('change', (e) => {
+            engine.cableKind = e.target.value || '16A';
+            engine.setTool('cable');
+        });
+    }
+
+    const btnGroup = document.getElementById('btn-group');
+    if (btnGroup) {
+        btnGroup.addEventListener('click', () => {
+            const gid = engine.groupSelection();
+            showToast(gid ? 'Éléments groupés' : 'Sélectionnez au moins 2 éléments (Shift+Clic)', gid ? 'success' : 'warn');
+        });
+    }
+
+    const btnUngroup = document.getElementById('btn-ungroup');
+    if (btnUngroup) {
+        btnUngroup.addEventListener('click', () => {
+            const ok = engine.ungroupSelection();
+            showToast(ok ? 'Groupe dissous' : 'Aucun groupe actif sur la sélection');
+        });
+    }
 
     document.getElementById('btn-undo').addEventListener('click', () => engine.undo());
     document.getElementById('btn-redo').addEventListener('click', () => engine.redo());
@@ -205,10 +314,26 @@ export function initApp() {
             case 't':
                 engine.setTool('text');
                 break;
+            case 'c':
+                if (!ctrl) engine.setTool('cable');
+                break;
+            case 'g':
+                if (ctrl) {
+                    e.preventDefault();
+                    if (e.shiftKey) {
+                        engine.ungroupSelection();
+                    } else {
+                        engine.groupSelection();
+                    }
+                }
+                break;
             case 'enter':
                 if (engine.isDrawingPolygonZone && engine.polygonPoints.length >= 3) {
                     e.preventDefault();
                     engine.finishPolygonZone();
+                } else if (engine.isDrawingCable && engine.cablePoints.length >= 2) {
+                    e.preventDefault();
+                    engine.finishCable();
                 }
                 break;
             case 'delete':
@@ -295,9 +420,26 @@ export function initApp() {
         }, 100);
     });
 
-    // 11. Default Demo Scene & Initial Stats
+    // 11. Default Demo Scene, IndexedDB Restore & Initial Stats
     loadDefaultDemoScene(engine);
     updateStats();
+
+    loadAutosaveProject().then((record) => {
+        if (record && record.json && engine.undoStack.length === 0) {
+            if (engine.deserialize(record.json)) {
+                updateStats();
+                const badge = document.getElementById('autosave-status');
+                if (badge) badge.textContent = 'Restauré (hors-ligne)';
+            }
+        }
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+        if (hasUnsavedChanges) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
 
     console.log('%c🎭 ScenoPlan — Conception Scénographique 2D/3D', 'color: #6c8cff; font-size: 16px; font-weight: bold;');
     console.log('%cRaccourcis: F2=Plan 2D, F3=Rendu 3D, V=Sélection, H=Déplacer vue, M=Mesurer, W=Mur, Z=Zone, P=Zone polygonale, T=Texte, Alt+C=Parterre chaises, Suppr=Supprimer', 'color: #8b90a0;');

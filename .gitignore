@@ -1,6 +1,5 @@
 # Dependencies & build
 node_modules/
-package-lock.json
 dist/
 
 # OS files

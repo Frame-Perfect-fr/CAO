@@ -224,5 +224,48 @@ registerAsyncSuite(async () => {
             assert.strictEqual(group.children.length, 0, 'Le groupe doit être vidé');
             assert.strictEqual(disposedEvents, 3, 'Les 3 InstancedMesh doivent recevoir dispose()');
         });
+
+        test('clearGroup libère aussi les textures (material.map) et showTooltip neutralise le HTML', () => {
+            const group = new THREE.Group();
+            const tex = new THREE.Texture();
+            let texDisposed = false;
+            tex.addEventListener('dispose', () => { texDisposed = true; });
+            const mat = new THREE.MeshStandardMaterial({ map: tex });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+            group.add(mesh);
+
+            ThreeEngine.prototype.clearGroup.call({}, group);
+            assert.strictEqual(texDisposed, true, 'material.map.dispose() doit être appelé pour éviter la fuite VRAM');
+
+            const children = [];
+            const fakeTooltip = {
+                style: {},
+                children,
+                set textContent(v) { if (v === '') children.length = 0; },
+                appendChild(node) { children.push(node); }
+            };
+            const prevDoc = global.document;
+            global.document = {
+                createElement(tag) {
+                    return { tagName: tag, className: '', textContent: '' };
+                }
+            };
+            try {
+                ThreeEngine.prototype.showTooltip.call(
+                    {
+                        tooltipEl: fakeTooltip,
+                        container: { getBoundingClientRect: () => ({ left: 100, top: 50, width: 600, height: 400 }) }
+                    },
+                    250,
+                    150,
+                    { name: '<script>alert(1)</script>', width: 2, height: 1 }
+                );
+                assert.strictEqual(children.length, 2);
+                assert.strictEqual(children[0].textContent, '<script>alert(1)</script>');
+                assert.strictEqual(fakeTooltip.style.left, '166px');
+            } finally {
+                global.document = prevDoc;
+            }
+        });
     });
 });
