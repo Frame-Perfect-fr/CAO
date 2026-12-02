@@ -506,6 +506,107 @@ export function renderFurniturePreview(ctx, item, size) {
             break;
         }
 
+        case "outlet-power": {
+            const r = Math.min(w, h) * 0.2;
+            ctx.fillStyle = fillColor;
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 1.4;
+            roundedRect(ctx, -w / 2, -h / 2, w, h, r);
+            ctx.fill();
+            ctx.stroke();
+
+            // Socket circle
+            const sr = Math.min(w, h) * 0.34;
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = '#1f2937';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(0, 0, sr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            // 2 pin holes + earth pin (French/EU Type E)
+            const pr = Math.max(1.2, sr * 0.18);
+            ctx.fillStyle = '#111827';
+            ctx.beginPath();
+            ctx.arc(-sr * 0.42, sr * 0.08, pr, 0, Math.PI * 2);
+            ctx.arc(sr * 0.42, sr * 0.08, pr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#d97706';
+            ctx.beginPath();
+            ctx.arc(0, -sr * 0.45, pr * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+
+        case "outlet-rj45": {
+            const r = Math.min(w, h) * 0.2;
+            ctx.fillStyle = fillColor;
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 1.4;
+            roundedRect(ctx, -w / 2, -h / 2, w, h, r);
+            ctx.fill();
+            ctx.stroke();
+
+            // RJ45 stepped jack silhouette
+            const jw = w * 0.56;
+            const jh = h * 0.50;
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.moveTo(-jw / 2, -jh / 2);
+            ctx.lineTo(jw / 2, -jh / 2);
+            ctx.lineTo(jw / 2, jh * 0.15);
+            ctx.lineTo(jw * 0.25, jh * 0.15);
+            ctx.lineTo(jw * 0.25, jh / 2);
+            ctx.lineTo(-jw * 0.25, jh / 2);
+            ctx.lineTo(-jw * 0.25, jh * 0.15);
+            ctx.lineTo(-jw / 2, jh * 0.15);
+            ctx.closePath();
+            ctx.fill();
+
+            // Gold contacts
+            ctx.fillStyle = '#facc15';
+            for (let i = -2; i <= 2; i++) {
+                ctx.fillRect(i * (jw * 0.14) - 0.6, -jh * 0.42, 1.2, jh * 0.25);
+            }
+            break;
+        }
+
+        case "power-strip": {
+            const r = Math.min(w, h) * 0.25;
+            ctx.fillStyle = fillColor;
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 1.4;
+            roundedRect(ctx, -w / 2, -h / 2, w, h, r);
+            ctx.fill();
+            ctx.stroke();
+
+            // Red rocker switch on left
+            const swW = Math.max(3, w * 0.11);
+            const swH = h * 0.55;
+            ctx.fillStyle = '#ef4444';
+            roundedRect(ctx, -w / 2 + w * 0.05, -swH / 2, swW, swH, 1.2);
+            ctx.fill();
+
+            // Sockets along the strip
+            const count = Math.max(2, Math.min(8, item.outletsProvided || (item.id && item.id.includes('3') ? 3 : 6)));
+            const startX = -w / 2 + w * 0.24;
+            const endX = w / 2 - w * 0.08;
+            const span = Math.max(1, endX - startX);
+            const sr = Math.max(1.5, Math.min(h * 0.30, (span / count) * 0.38));
+            for (let i = 0; i < count; i++) {
+                const sx = count === 1 ? 0 : startX + (i / (count - 1)) * span;
+                ctx.fillStyle = '#ffffff';
+                ctx.strokeStyle = '#1f2937';
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.arc(sx, 0, sr, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+            break;
+        }
+
         default:
             ctx.fillStyle = fillColor;
             ctx.strokeStyle = strokeColor;
@@ -1193,6 +1294,103 @@ export function renderFurnitureOnCanvas(ctx, element, ppm, selected, showDimensi
             break;
         }
 
+        case "outlet-power": {
+            const r = Math.min(w, h) * 0.2;
+            ctx.fillStyle = fillColor;
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = Math.max(1.2, lineWidth);
+            roundedRect(ctx, -w / 2, -h / 2, w, h, r);
+            ctx.fill();
+            ctx.stroke();
+
+            const sr = Math.min(w, h) * 0.34;
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = '#1f2937';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(0, 0, sr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            const pr = Math.max(1, sr * 0.18);
+            ctx.fillStyle = '#111827';
+            ctx.beginPath();
+            ctx.arc(-sr * 0.42, sr * 0.08, pr, 0, Math.PI * 2);
+            ctx.arc(sr * 0.42, sr * 0.08, pr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#d97706';
+            ctx.beginPath();
+            ctx.arc(0, -sr * 0.45, pr * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+        }
+
+        case "outlet-rj45": {
+            const r = Math.min(w, h) * 0.2;
+            ctx.fillStyle = fillColor;
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = Math.max(1.2, lineWidth);
+            roundedRect(ctx, -w / 2, -h / 2, w, h, r);
+            ctx.fill();
+            ctx.stroke();
+
+            const jw = w * 0.56;
+            const jh = h * 0.50;
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.moveTo(-jw / 2, -jh / 2);
+            ctx.lineTo(jw / 2, -jh / 2);
+            ctx.lineTo(jw / 2, jh * 0.15);
+            ctx.lineTo(jw * 0.25, jh * 0.15);
+            ctx.lineTo(jw * 0.25, jh / 2);
+            ctx.lineTo(-jw * 0.25, jh / 2);
+            ctx.lineTo(-jw * 0.25, jh * 0.15);
+            ctx.lineTo(-jw / 2, jh * 0.15);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#facc15';
+            for (let i = -2; i <= 2; i++) {
+                ctx.fillRect(i * (jw * 0.14) - 0.6, -jh * 0.42, 1.2, jh * 0.25);
+            }
+            break;
+        }
+
+        case "power-strip": {
+            const r = Math.min(w, h) * 0.25;
+            ctx.fillStyle = fillColor;
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = Math.max(1.2, lineWidth);
+            roundedRect(ctx, -w / 2, -h / 2, w, h, r);
+            ctx.fill();
+            ctx.stroke();
+
+            // Red rocker switch
+            const swW = Math.max(2.5, w * 0.10);
+            const swH = h * 0.56;
+            ctx.fillStyle = '#ef4444';
+            roundedRect(ctx, -w / 2 + w * 0.05, -swH / 2, swW, swH, 1.2);
+            ctx.fill();
+
+            // Sockets along the strip
+            const count = Math.max(2, Math.min(8, Number(element.outletsProvided) || (element.id && element.id.includes('3') ? 3 : 6)));
+            const startX = -w / 2 + w * 0.24;
+            const endX = w / 2 - w * 0.08;
+            const span = Math.max(1, endX - startX);
+            const sr = Math.max(1.4, Math.min(h * 0.30, (span / count) * 0.38));
+            for (let i = 0; i < count; i++) {
+                const sx = count === 1 ? 0 : startX + (i / (count - 1)) * span;
+                ctx.fillStyle = '#ffffff';
+                ctx.strokeStyle = '#1f2937';
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.arc(sx, 0, sr, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+            break;
+        }
+
         default:
             ctx.fillStyle = fillColor;
             ctx.strokeStyle = strokeColor;
@@ -1213,7 +1411,8 @@ export function renderFurnitureOnCanvas(ctx, element, ppm, selected, showDimensi
     const isChair = element.shape === 'chair' || element.category === 'chairs' || (element.id && element.id.startsWith('chair'));
     const label = element.name || element.id;
 
-    if (element.shape === 'text' || element.shape === 'pmr' || element.shape === 'iso-sign' || element.shape === 'cable') {
+    if (element.shape === 'text' || element.shape === 'pmr' || element.shape === 'iso-sign' || element.shape === 'cable' ||
+        element.shape === 'outlet-power' || element.shape === 'outlet-rj45' || element.shape === 'power-strip') {
         // Rendered inside their dedicated shape cases
     } else if (isChair) {
         // Draw chair row/seat number directly on cushion, upright and crisp
@@ -1253,6 +1452,30 @@ export function renderFurnitureOnCanvas(ctx, element, ppm, selected, showDimensi
                 ctx.fillText(label, 0, 0, w - 8);
             }
         }
+    }
+
+    // Draw power / RJ45 requirement badge when noted on an element
+    const outletsNeed = Number(element.outletsNeeded) || 0;
+    const rj45Need = Number(element.rj45Needed) || 0;
+    if ((outletsNeed > 0 || rj45Need > 0) && w >= 32 && h >= 22 &&
+        element.shape !== 'outlet-power' && element.shape !== 'outlet-rj45' && element.shape !== 'power-strip') {
+        const parts = [];
+        if (outletsNeed > 0) parts.push(`⚡${outletsNeed}`);
+        if (rj45Need > 0) parts.push(`RJ${rj45Need}`);
+        const badgeText = parts.join(' ');
+        ctx.font = '700 9px Inter, "JetBrains Mono", sans-serif';
+        const textW = ctx.measureText(badgeText).width;
+        const bw = textW + 8;
+        const bh = 13;
+        const bx = w / 2 - bw - 2;
+        const by = h / 2 - bh - 2;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        roundedRect(ctx, bx, by, bw, bh, 3);
+        ctx.fill();
+        ctx.fillStyle = '#fcd34d';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, bx + bw / 2, by + bh / 2 + 0.5);
     }
 
     // Draw dimension annotations

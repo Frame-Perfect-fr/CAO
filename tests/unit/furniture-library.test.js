@@ -54,6 +54,30 @@ registerAsyncSuite(async () => {
             assert.strictEqual(table160x60.category, 'tables');
         });
 
+        test('Les prises 230V, RJ45 et multiprises sont présentes dans le catalogue tech', () => {
+            const techItems = FURNITURE_LIBRARY.tech.items;
+            const powerOutlet = techItems.find(i => i.id === 'outlet-power');
+            const rj45Outlet = techItems.find(i => i.id === 'outlet-rj45');
+            const strip3 = techItems.find(i => i.id === 'power-strip-3');
+            const strip6 = techItems.find(i => i.id === 'power-strip-6');
+
+            assert.ok(powerOutlet, 'Prise 230V présente');
+            assert.strictEqual(powerOutlet.shape, 'outlet-power');
+            assert.strictEqual(powerOutlet.outletsProvided, 1);
+
+            assert.ok(rj45Outlet, 'Prise RJ45 présente');
+            assert.strictEqual(rj45Outlet.shape, 'outlet-rj45');
+            assert.strictEqual(rj45Outlet.rj45Provided, 1);
+
+            assert.ok(strip3, 'Multiprise 3 prises présente');
+            assert.strictEqual(strip3.shape, 'power-strip');
+            assert.strictEqual(strip3.outletsProvided, 3);
+
+            assert.ok(strip6, 'Multiprise 6 prises présente');
+            assert.strictEqual(strip6.shape, 'power-strip');
+            assert.strictEqual(strip6.outletsProvided, 6);
+        });
+
         test('Fonctions utilitaires graphiques getContrastColor et adjustBrightness', () => {
             assert.strictEqual(typeof getContrastColor, 'function');
             assert.ok(getContrastColor('#000000').includes('255'), 'Noir -> texte blanc ou clair');

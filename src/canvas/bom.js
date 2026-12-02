@@ -4,12 +4,20 @@
 
 import { FURNITURE_LIBRARY } from '../catalog/furniture-data.js';
 
-const CATALOG_POWER_MAP = (() => {
+const CATALOG_ELECTRICAL_MAP = (() => {
     const map = new Map();
     Object.values(FURNITURE_LIBRARY).forEach(cat => {
         if (cat && Array.isArray(cat.items)) {
             cat.items.forEach(item => {
-                if (item.powerWatts) map.set(item.id, item.powerWatts);
+                if (item.powerWatts || item.outletsNeeded || item.outletsProvided || item.rj45Needed || item.rj45Provided) {
+                    map.set(item.id, {
+                        powerWatts: item.powerWatts || 0,
+                        outletsNeeded: item.outletsNeeded || 0,
+                        outletsProvided: item.outletsProvided || 0,
+                        rj45Needed: item.rj45Needed || 0,
+                        rj45Provided: item.rj45Provided || 0
+                    });
+                }
             });
         }
     });
@@ -56,6 +64,10 @@ export function computeBOMInventory(elements, sceneWidth, sceneHeight) {
     let totalCableLinear = 0;
     let totalOccupiedArea = 0;
     let totalPowerWatts = 0;
+    let totalOutletsNeeded = 0;
+    let totalOutletsProvided = 0;
+    let totalRj45Needed = 0;
+    let totalRj45Provided = 0;
 
     for (const el of elements) {
         if (el.hidden) continue;
@@ -88,8 +100,18 @@ export function computeBOMInventory(elements, sceneWidth, sceneHeight) {
         const area = isNonFloorObstacle ? 0 : (el.width || 0) * (el.height || 0);
         totalOccupiedArea += area;
 
-        const powerWatts = Number(el.powerWatts !== undefined ? el.powerWatts : (CATALOG_POWER_MAP.get(el.id) || 0)) || 0;
+        const catElec = CATALOG_ELECTRICAL_MAP.get(el.id) || {};
+        const powerWatts = Number(el.powerWatts !== undefined ? el.powerWatts : (catElec.powerWatts || 0)) || 0;
+        const outletsNeeded = Number(el.outletsNeeded !== undefined ? el.outletsNeeded : (catElec.outletsNeeded || 0)) || 0;
+        const outletsProvided = Number(el.outletsProvided !== undefined ? el.outletsProvided : (catElec.outletsProvided || 0)) || 0;
+        const rj45Needed = Number(el.rj45Needed !== undefined ? el.rj45Needed : (catElec.rj45Needed || 0)) || 0;
+        const rj45Provided = Number(el.rj45Provided !== undefined ? el.rj45Provided : (catElec.rj45Provided || 0)) || 0;
+
         totalPowerWatts += powerWatts;
+        totalOutletsNeeded += outletsNeeded;
+        totalOutletsProvided += outletsProvided;
+        totalRj45Needed += rj45Needed;
+        totalRj45Provided += rj45Provided;
 
         const wVal = (el.width || 0).toFixed(2);
         const hVal = (el.height || 0).toFixed(2);
@@ -127,6 +149,10 @@ export function computeBOMInventory(elements, sceneWidth, sceneHeight) {
                 isCable,
                 powerWattsUnit: powerWatts,
                 totalPowerWatts: 0,
+                totalOutletsNeeded: 0,
+                totalOutletsProvided: 0,
+                totalRj45Needed: 0,
+                totalRj45Provided: 0,
                 count: 0,
                 totalLength: 0,
                 totalArea: 0,
@@ -136,6 +162,10 @@ export function computeBOMInventory(elements, sceneWidth, sceneHeight) {
 
         inventory[key].count++;
         inventory[key].totalPowerWatts += powerWatts;
+        inventory[key].totalOutletsNeeded += outletsNeeded;
+        inventory[key].totalOutletsProvided += outletsProvided;
+        inventory[key].totalRj45Needed += rj45Needed;
+        inventory[key].totalRj45Provided += rj45Provided;
         if (isLinear) inventory[key].totalLength += length;
         inventory[key].totalArea += area;
         if (el.name && inventory[key].sampleNames.length < 3 && !inventory[key].sampleNames.includes(el.name)) {
@@ -163,6 +193,10 @@ export function computeBOMInventory(elements, sceneWidth, sceneHeight) {
         totalKilowatts: totalPowerWatts / 1000,
         totalAmps230V,
         circuits16A,
+        totalOutletsNeeded,
+        totalOutletsProvided,
+        totalRj45Needed,
+        totalRj45Provided,
         sceneWidth,
         sceneHeight,
         sceneArea: sceneWidth * sceneHeight,
@@ -191,7 +225,9 @@ export function extractNammPosts(elements = []) {
             kind: el.id || el.shape,
             x: Number((el.x || 0).toFixed(2)),
             y: Number((el.y || 0).toFixed(2)),
-            powerWatts: Number(el.powerWatts || CATALOG_POWER_MAP.get(el.id) || 0)
+            powerWatts: Number(el.powerWatts || (CATALOG_ELECTRICAL_MAP.get(el.id)?.powerWatts) || 0),
+            outletsNeeded: Number(el.outletsNeeded !== undefined ? el.outletsNeeded : (CATALOG_ELECTRICAL_MAP.get(el.id)?.outletsNeeded || 0)),
+            rj45Needed: Number(el.rj45Needed !== undefined ? el.rj45Needed : (CATALOG_ELECTRICAL_MAP.get(el.id)?.rj45Needed || 0))
         });
     }
 
@@ -229,15 +265,18 @@ export function formatBOMCSV(bom, rawProjectName = 'Projet') {
     csv += `Projet;${escapeCSVCell(projectName)};Date;${escapeCSVCell(dateStr)}\n`;
     csv += `Surface Salle;${bom.sceneArea.toFixed(1)} m²;Emprise Mobilier;${bom.totalOccupiedArea.toFixed(1)} m²;Surface Libre;${bom.freeArea.toFixed(1)} m²\n`;
     csv += `Total Éléments Posés;${bom.totalItems};Places Assises Totales;${bom.totalSeats};Linéaire Barrières & Cloisons;${bom.totalLinear.toFixed(2)} m\n`;
-    csv += `Bilan Électrique;${bom.totalKilowatts.toFixed(2)} kW (${Math.round(bom.totalAmps230V)} A @ 230V);Circuits 16A recommandés;${bom.circuits16A};Linéaire Câblage;${bom.totalCableLinear.toFixed(2)} m\n\n`;
+    csv += `Bilan Électrique;${bom.totalKilowatts.toFixed(2)} kW (${Math.round(bom.totalAmps230V)} A @ 230V);Circuits 16A recommandés;${bom.circuits16A};Linéaire Câblage;${bom.totalCableLinear.toFixed(2)} m\n`;
+    csv += `Alimentations 230V;${bom.totalOutletsNeeded} requises / ${bom.totalOutletsProvided} disponibles;Prises RJ45;${bom.totalRj45Needed} requises / ${bom.totalRj45Provided} disponibles\n\n`;
 
-    csv += `Catégorie;Désignation;Identifiant;Dimensions Unitaires (L x P m);Quantité;Linéaire / Surface Totale;Puissance Totale (W);Exemples d'étiquettes\n`;
+    csv += `Catégorie;Désignation;Identifiant;Dimensions Unitaires (L x P m);Quantité;Linéaire / Surface Totale;Puissance Totale (W);Alims 230V (req./dispo);RJ45 (req./dispo);Exemples d'étiquettes\n`;
 
     for (const item of bom.items) {
         const dimStr = `${item.width.toFixed(2)} × ${item.height.toFixed(2)}`;
         const metricStr = item.isLinear ? `${item.totalLength.toFixed(2)} m lin.` : `${item.totalArea.toFixed(2)} m²`;
+        const alimStr = (item.totalOutletsNeeded || item.totalOutletsProvided) ? `${item.totalOutletsNeeded}/${item.totalOutletsProvided}` : '—';
+        const rjStr = (item.totalRj45Needed || item.totalRj45Provided) ? `${item.totalRj45Needed}/${item.totalRj45Provided}` : '—';
         const samplesStr = (item.sampleNames || []).join(', ');
-        csv += `${escapeCSVCell(item.category)};${escapeCSVCell(item.name)};${escapeCSVCell(item.id)};${escapeCSVCell(dimStr)};${item.count};${escapeCSVCell(metricStr)};${item.totalPowerWatts || 0};${escapeCSVCell(samplesStr)}\n`;
+        csv += `${escapeCSVCell(item.category)};${escapeCSVCell(item.name)};${escapeCSVCell(item.id)};${escapeCSVCell(dimStr)};${item.count};${escapeCSVCell(metricStr)};${item.totalPowerWatts || 0};${escapeCSVCell(alimStr)};${escapeCSVCell(rjStr)};${escapeCSVCell(samplesStr)}\n`;
     }
 
     return csv;

@@ -19,6 +19,12 @@ export function setupPropertiesPanel(engine, { onElevationChange, onLayerHighlig
             document.getElementById('prop-width').value = element.width.toFixed(2);
             document.getElementById('prop-height').value = element.height.toFixed(2);
             document.getElementById('prop-rotation').value = Math.round(element.rotation || 0);
+            document.getElementById('prop-outlets-needed').value = element.outletsNeeded !== undefined && element.outletsNeeded !== null ? element.outletsNeeded : '';
+            document.getElementById('prop-rj45-needed').value = element.rj45Needed !== undefined && element.rj45Needed !== null ? element.rj45Needed : '';
+            document.getElementById('prop-power-watts').value = element.powerWatts !== undefined && element.powerWatts !== null ? element.powerWatts : '';
+            const isRj45Outlet = element.shape === 'outlet-rj45' || element.id === 'outlet-rj45';
+            const providedVal = isRj45Outlet ? element.rj45Provided : element.outletsProvided;
+            document.getElementById('prop-outlets-provided').value = providedVal !== undefined && providedVal !== null ? providedVal : '';
             document.getElementById('prop-color').value = element.color.substring(0, 7);
             document.getElementById('prop-opacity').value = element.opacity !== undefined ? element.opacity : 1;
             document.getElementById('prop-locked').checked = element.locked || false;
@@ -83,6 +89,39 @@ export function setupPropertiesPanel(engine, { onElevationChange, onLayerHighlig
     document.getElementById('prop-rotation').addEventListener('change', (e) => {
         if (engine.selectedElement) {
             engine.updateElement(engine.selectedElement, { rotation: parseFloat(e.target.value) });
+        }
+    });
+
+    document.getElementById('prop-outlets-needed').addEventListener('change', (e) => {
+        if (engine.selectedElement) {
+            const val = e.target.value.trim();
+            const parsed = val === '' ? 0 : Math.max(0, Math.round(parseFloat(val) || 0));
+            engine.updateElement(engine.selectedElement, { outletsNeeded: parsed });
+        }
+    });
+
+    document.getElementById('prop-rj45-needed').addEventListener('change', (e) => {
+        if (engine.selectedElement) {
+            const val = e.target.value.trim();
+            const parsed = val === '' ? 0 : Math.max(0, Math.round(parseFloat(val) || 0));
+            engine.updateElement(engine.selectedElement, { rj45Needed: parsed });
+        }
+    });
+
+    document.getElementById('prop-power-watts').addEventListener('change', (e) => {
+        if (engine.selectedElement) {
+            const val = e.target.value.trim();
+            const parsed = val === '' ? 0 : Math.max(0, Math.round(parseFloat(val) || 0));
+            engine.updateElement(engine.selectedElement, { powerWatts: parsed });
+        }
+    });
+
+    document.getElementById('prop-outlets-provided').addEventListener('change', (e) => {
+        if (engine.selectedElement) {
+            const val = e.target.value.trim();
+            const parsed = val === '' ? 0 : Math.max(0, Math.round(parseFloat(val) || 0));
+            const isRj45Outlet = engine.selectedElement.shape === 'outlet-rj45' || engine.selectedElement.id === 'outlet-rj45';
+            engine.updateElement(engine.selectedElement, isRj45Outlet ? { rj45Provided: parsed } : { outletsProvided: parsed });
         }
     });
 

@@ -325,6 +325,7 @@ export const FURNITURE_LIBRARY = {
                 color: "#333344",
                 shape: "rect",
                 powerWatts: 180,
+                outletsNeeded: 1,
                 description: "Écran TV 55 pouces"
             },
             {
@@ -335,6 +336,8 @@ export const FURNITURE_LIBRARY = {
                 color: "#1e222b",
                 shape: "tv-switch",
                 powerWatts: 220,
+                outletsNeeded: 2,
+                rj45Needed: 1,
                 description: "Meuble TV avec plateau, écran 55\", console Nintendo Switch et 2 manettes"
             },
             {
@@ -345,6 +348,7 @@ export const FURNITURE_LIBRARY = {
                 color: "#2A2A3A",
                 shape: "rect",
                 powerWatts: 350,
+                outletsNeeded: 1,
                 description: "Enceinte sur pied"
             },
             {
@@ -355,6 +359,7 @@ export const FURNITURE_LIBRARY = {
                 color: "#FFD700",
                 shape: "circle",
                 powerWatts: 150,
+                outletsNeeded: 1,
                 description: "Spot d'éclairage"
             },
             {
@@ -365,6 +370,7 @@ export const FURNITURE_LIBRARY = {
                 color: "#3377FF",
                 shape: "spotlight",
                 powerWatts: 350,
+                outletsNeeded: 1,
                 description: "Lyre robotisée motorisée avec faisceau"
             },
             {
@@ -375,6 +381,7 @@ export const FURNITURE_LIBRARY = {
                 color: "#FFAA22",
                 shape: "spotlight",
                 powerWatts: 200,
+                outletsNeeded: 1,
                 description: "Projecteur PAR sur pied télescopique"
             },
             {
@@ -385,6 +392,7 @@ export const FURNITURE_LIBRARY = {
                 color: "#EEEEEE",
                 shape: "spotlight",
                 powerWatts: 1200,
+                outletsNeeded: 1,
                 description: "Poursuite de scène sur trépied lourd"
             },
             {
@@ -395,6 +403,8 @@ export const FURNITURE_LIBRARY = {
                 color: "#556677",
                 shape: "computer",
                 powerWatts: 90,
+                outletsNeeded: 1,
+                rj45Needed: 1,
                 description: "Ordinateur portable ouvert"
             },
             {
@@ -405,6 +415,8 @@ export const FURNITURE_LIBRARY = {
                 color: "#334455",
                 shape: "computer",
                 powerWatts: 350,
+                outletsNeeded: 2,
+                rj45Needed: 1,
                 description: "Poste de travail PC avec écran et clavier"
             },
             {
@@ -415,6 +427,8 @@ export const FURNITURE_LIBRARY = {
                 color: "#181C24",
                 shape: "computer",
                 powerWatts: 650,
+                outletsNeeded: 1,
+                rj45Needed: 1,
                 description: "Tour PC gaming avec vitre en verre trempé et ventilateurs ARGB"
             },
             {
@@ -425,7 +439,49 @@ export const FURNITURE_LIBRARY = {
                 color: "#141720",
                 shape: "computer",
                 powerWatts: 750,
+                outletsNeeded: 2,
+                rj45Needed: 1,
                 description: "Station gaming : Écran 34\", tour ARGB, clavier mécanique & souris"
+            },
+            {
+                id: "outlet-power",
+                name: "Prise 230V",
+                width: 0.25,
+                height: 0.25,
+                color: "#E89B25",
+                shape: "outlet-power",
+                outletsProvided: 1,
+                description: "Prise électrique classique 230V 16A (2P+T)"
+            },
+            {
+                id: "outlet-rj45",
+                name: "Prise RJ45",
+                width: 0.25,
+                height: 0.25,
+                color: "#2E90FA",
+                shape: "outlet-rj45",
+                rj45Provided: 1,
+                description: "Prise réseau Ethernet RJ45"
+            },
+            {
+                id: "power-strip-3",
+                name: "Multiprise 3p",
+                width: 0.30,
+                height: 0.14,
+                color: "#F0A500",
+                shape: "power-strip",
+                outletsProvided: 3,
+                description: "Bloc multiprise 3 prises 230V avec interrupteur"
+            },
+            {
+                id: "power-strip-6",
+                name: "Multiprise 6p",
+                width: 0.44,
+                height: 0.14,
+                color: "#F0A500",
+                shape: "power-strip",
+                outletsProvided: 6,
+                description: "Bloc multiprise 6 prises 230V avec interrupteur"
             },
             {
                 id: "power-box",
@@ -434,6 +490,7 @@ export const FURNITURE_LIBRARY = {
                 height: 0.4,
                 color: "#CC4444",
                 shape: "rect",
+                outletsProvided: 4,
                 description: "Boîtier de raccordement"
             },
             {
@@ -685,6 +742,8 @@ export const FURNITURE_LIBRARY = {
                 color: "#444466",
                 shape: "rect",
                 powerWatts: 800,
+                outletsNeeded: 4,
+                rj45Needed: 1,
                 description: "Régie son / mixage"
             },
             {
@@ -695,6 +754,8 @@ export const FURNITURE_LIBRARY = {
                 color: "#555577",
                 shape: "rect",
                 powerWatts: 600,
+                outletsNeeded: 4,
+                rj45Needed: 1,
                 description: "Régie éclairage"
             },
             {
@@ -705,6 +766,8 @@ export const FURNITURE_LIBRARY = {
                 color: "#335555",
                 shape: "rect",
                 powerWatts: 1500,
+                outletsNeeded: 6,
+                rj45Needed: 2,
                 description: "Régie vidéo / réalisation"
             },
             {

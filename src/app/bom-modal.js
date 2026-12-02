@@ -48,6 +48,7 @@ export function setupBomModal(engine) {
         const totalLinearEl = document.getElementById('bom-total-linear');
         const occupiedAreaEl = document.getElementById('bom-occupied-area');
         const totalPowerEl = document.getElementById('bom-total-power');
+        const totalOutletsEl = document.getElementById('bom-total-outlets');
         const erpAuditEl = document.getElementById('bom-erp-audit');
         const footerInfoEl = document.getElementById('bom-footer-info');
 
@@ -56,6 +57,9 @@ export function setupBomModal(engine) {
         if (totalLinearEl) totalLinearEl.textContent = `${(bom.totalLinear + (bom.totalCableLinear || 0)).toFixed(1)} m`;
         if (occupiedAreaEl) occupiedAreaEl.textContent = `${bom.totalOccupiedArea.toFixed(1)} m²`;
         if (totalPowerEl) totalPowerEl.textContent = `${bom.totalKilowatts.toFixed(2)} kW (${bom.circuits16A}×16A)`;
+        if (totalOutletsEl) {
+            totalOutletsEl.textContent = `230V: ${bom.totalOutletsNeeded || 0}/${bom.totalOutletsProvided || 0} · RJ45: ${bom.totalRj45Needed || 0}/${bom.totalRj45Provided || 0}`;
+        }
 
         if (erpAuditEl) {
             const audit = auditERPLayout(engine.elements || [], bom);

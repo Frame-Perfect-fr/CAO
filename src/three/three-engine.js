@@ -63,7 +63,8 @@ import {
 import {
     buildHumanPNJ3D,
     buildComputerDevice3D,
-    buildTvSwitchStand3D
+    buildTvSwitchStand3D,
+    buildElectricalOutlet3D
 } from './builders/characters-and-tech.js';
 
 export class ThreeEngine {
@@ -637,6 +638,8 @@ export class ThreeEngine {
             buildGenerator3D(group, w, d);
         } else if (id.includes('distribution') || id.includes('tgbt')) {
             buildDistributionBox3D(group, w, d);
+        } else if (shape === 'outlet-power' || shape === 'outlet-rj45' || shape === 'power-strip') {
+            buildElectricalOutlet3D(group, w, d, colorHex, el);
         } else if (shape === 'person' || id.includes('pnj') || cat === 'characters') {
             buildHumanPNJ3D(group, w, d, colorHex, el);
         } else if (shape === 'computer' || id.includes('laptop') || id.includes('desktop') || id.includes('ordinateur')) {

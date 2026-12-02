@@ -356,6 +356,27 @@
                         <label>Rotation (°)</label>
                         <input type="number" id="prop-rotation" class="prop-input" step="1" min="0" max="360">
                     </div>
+                    <h3>Alimentation &amp; Réseau</h3>
+                    <div class="prop-row-double">
+                        <div class="prop-field">
+                            <label>Alims 230V req.</label>
+                            <input type="number" id="prop-outlets-needed" class="prop-input" step="1" min="0" placeholder="0">
+                        </div>
+                        <div class="prop-field">
+                            <label>RJ45 req.</label>
+                            <input type="number" id="prop-rj45-needed" class="prop-input" step="1" min="0" placeholder="0">
+                        </div>
+                    </div>
+                    <div class="prop-row-double">
+                        <div class="prop-field">
+                            <label>Puissance (W)</label>
+                            <input type="number" id="prop-power-watts" class="prop-input" step="10" min="0" placeholder="0">
+                        </div>
+                        <div class="prop-field">
+                            <label>Prises dispo.</label>
+                            <input type="number" id="prop-outlets-provided" class="prop-input" step="1" min="0" placeholder="0">
+                        </div>
+                    </div>
                     <h3>Apparence</h3>
                     <div class="prop-row">
                         <label>Couleur</label>
@@ -653,6 +674,13 @@
                         <div class="bom-kpi-info">
                             <span class="bom-kpi-value" id="bom-total-power">0.00 kW</span>
                             <span class="bom-kpi-label">Bilan électrique</span>
+                        </div>
+                    </div>
+                    <div class="bom-kpi-card">
+                        <span class="bom-kpi-icon">🔌</span>
+                        <div class="bom-kpi-info">
+                            <span class="bom-kpi-value" id="bom-total-outlets">0 / 0</span>
+                            <span class="bom-kpi-label">Alims 230V &amp; RJ45</span>
                         </div>
                     </div>
                 </div>

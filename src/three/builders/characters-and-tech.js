@@ -744,3 +744,73 @@ export function buildGamerPCTower3D(group, w, d, colorHex, el) {
         group.add(mouseRgb);
     }
 }
+
+export function buildElectricalOutlet3D(group, w, d, colorHex, el) {
+    const shape = (el?.shape || '').toLowerCase();
+    const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex || 0xf0a500, roughness: 0.45, metalness: 0.15 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f6fa, roughness: 0.35 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.6 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a017, roughness: 0.3, metalness: 0.85 });
+
+    if (shape === 'power-strip') {
+        const stripH = 0.045;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, stripH, d), bodyMat);
+        body.position.set(0, stripH / 2, 0);
+        group.add(body);
+
+        // Red power switch
+        const swMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x550000, roughness: 0.3 });
+        const sw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.10, 0.014, d * 0.5), swMat);
+        sw.position.set(-w / 2 + w * 0.09, stripH + 0.004, 0);
+        group.add(sw);
+
+        const count = Math.max(2, Math.min(8, Number(el?.outletsProvided) || (el?.id?.includes('3') ? 3 : 6)));
+        const startX = -w / 2 + w * 0.24;
+        const endX = w / 2 - w * 0.08;
+        const span = Math.max(0.05, endX - startX);
+        const socketR = Math.min(d * 0.32, (span / count) * 0.36);
+
+        for (let i = 0; i < count; i++) {
+            const sx = count === 1 ? 0 : startX + (i / (count - 1)) * span;
+            const socket = new THREE.Mesh(new THREE.CylinderGeometry(socketR, socketR, 0.008, 14), whiteMat);
+            socket.position.set(sx, stripH + 0.002, 0);
+            group.add(socket);
+
+            const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.012, 8), brassMat);
+            pin.position.set(sx, stripH + 0.007, -socketR * 0.35);
+            group.add(pin);
+        }
+        return;
+    }
+
+    if (shape === 'outlet-rj45') {
+        const boxH = 0.05;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(w, boxH, d), bodyMat);
+        body.position.set(0, boxH / 2, 0);
+        group.add(body);
+
+        const faceplate = new THREE.Mesh(new THREE.BoxGeometry(w * 0.78, 0.008, d * 0.78), whiteMat);
+        faceplate.position.set(0, boxH + 0.003, 0);
+        group.add(faceplate);
+
+        const jack = new THREE.Mesh(new THREE.BoxGeometry(w * 0.40, 0.006, d * 0.36), darkMat);
+        jack.position.set(0, boxH + 0.006, 0);
+        group.add(jack);
+        return;
+    }
+
+    // Default: outlet-power (prise 230V 2P+T)
+    const boxH = 0.05;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, boxH, d), bodyMat);
+    body.position.set(0, boxH / 2, 0);
+    group.add(body);
+
+    const sr = Math.min(w, d) * 0.34;
+    const socket = new THREE.Mesh(new THREE.CylinderGeometry(sr, sr, 0.008, 18), whiteMat);
+    socket.position.set(0, boxH + 0.003, 0);
+    group.add(socket);
+
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.015, 8), brassMat);
+    pin.position.set(0, boxH + 0.009, -sr * 0.42);
+    group.add(pin);
+}
